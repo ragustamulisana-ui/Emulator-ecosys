@@ -1,0 +1,96 @@
+name: 1 - Build Heavy Native Deps (Run Once)
+
+on:
+  workflow_dispatch:
+    inputs:
+      deps_tag:
+        description: 'GitHub Release tag to store prebuilt libs (e.g. deps-v1)'
+        required: true
+        default: 'deps-v1'
+      publish_release:
+        description: 'Upload tarball to GitHub Releases so fast APK builds never expire'
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-deps:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Project
+        uses: actions/checkout@v4
+
+      - name: Setup Android NDK r27c
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'ndk;27.2.12479018'
+
+      - name: Fetch Single-Header Libraries (cgltf, miniaudio, stb, lz4)
+        run: |
+          BASE="app/src/main/cpp/third_party"
+          mkdir -p "$BASE/cgltf" "$BASE/miniaudio" "$BASE/stb" "$BASE/lz4"
+          curl -fsSL "https://raw.githubusercontent.com/jkuhlmann/cgltf/master/cgltf.h" -o "$BASE/cgltf/cgltf.h"
+          curl -fsSL "https://raw.githubusercontent.com/mackron/miniaudio/master/miniaudio.h" -o "$BASE/miniaudio/miniaudio.h"
+          curl -fsSL "https://raw.githubusercontent.com/nothings/stb/master/stb_image.h" -o "$BASE/stb/stb_image.h"
+          curl -fsSL "https://raw.githubusercontent.com/nothings/stb/master/stb_truetype.h" -o "$BASE/stb/stb_truetype.h"
+          curl -fsSL "https://raw.githubusercontent.com/lz4/lz4/dev/lib/lz4.h" -o "$BASE/lz4/lz4.h"
+          curl -fsSL "https://raw.githubusercontent.com/lz4/lz4/dev/lib/lz4.c" -o "$BASE/lz4/lz4.c"
+
+      - name: Cross-Compile LuaJIT 2.1 GC64 (arm64-v8a API 26)
+        run: |
+          git clone --depth 1 https://github.com/LuaJIT/LuaJIT.git /tmp/luajit
+          cd /tmp/luajit/src
+
+          NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+          NDKBIN="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          NDKCC="$NDKBIN/aarch64-linux-android26-clang"
+
+          make -j$(nproc) \
+            HOST_CC="gcc" \
+            CROSS="$NDKBIN/aarch64-linux-android-" \
+            STATIC_CC="$NDKCC" \
+            DYNAMIC_CC="$NDKCC -fPIC" \
+            TARGET_LD="$NDKCC" \
+            TARGET_AR="$NDKBIN/llvm-ar rcus" \
+            TARGET_STRIP="$NDKBIN/llvm-strip" \
+            TARGET_SYS=Linux \
+            BUILDMODE=static \
+            TARGET_FLAGS="-DLUAJIT_ENABLE_GC64=1 -fPIC" \
+            amalg
+
+          OUT="${{ github.workspace }}/app/src/main/cpp/third_party/luajit"
+          mkdir -p "$OUT/arm64-v8a" "$OUT/include"
+          cp libluajit.a "$OUT/arm64-v8a/"
+          cp lua.h luaconf.h lualib.h lauxlib.h luajit.h "$OUT/include/"
+
+      - name: Pack Prebuilt Native Deps Archive
+        run: |
+          tar -czf native-deps-arm64-v8a.tar.gz \
+            -C app/src/main/cpp/third_party \
+            luajit cgltf miniaudio stb lz4
+          ls -lh native-deps-arm64-v8a.tar.gz
+
+      - name: Upload Artifact (Backup)
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-deps-arm64-v8a
+          path: native-deps-arm64-v8a.tar.gz
+          retention-days: 90
+
+      - name: Publish to GitHub Release (${{ inputs.deps_tag }})
+        if: ${{ inputs.publish_release }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ inputs.deps_tag }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" native-deps-arm64-v8a.tar.gz --clobber
+          else
+            gh release create "$TAG" native-deps-arm64-v8a.tar.gz \
+              --title "Prebuilt Native Deps ($TAG)" \
+              --notes "LuaJIT 2.1 GC64 (arm64-v8a API 26) + cgltf + miniaudio + stb_image + lz4."
+          fi

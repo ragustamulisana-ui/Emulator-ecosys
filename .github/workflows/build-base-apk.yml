@@ -1,0 +1,101 @@
+name: 2 - Build Fast Base Engine APK (Manual)
+
+# Manual trigger only so pushes do not waste CI minutes.
+# Run "1 - Build Heavy Native Deps (Run Once)" first to create release tag deps-v1.
+on:
+  workflow_dispatch:
+    inputs:
+      deps_tag:
+        description: 'Release tag containing native-deps-arm64-v8a.tar.gz'
+        required: true
+        default: 'deps-v1'
+      build_type:
+        description: 'Gradle build variant'
+        required: true
+        type: choice
+        options:
+          - debug
+          - release
+        default: debug
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Project
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Cache Gradle Dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', '**/libs.versions.toml') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Setup Android SDK, NDK r27c & CMake
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-34 build-tools;34.0.0 ndk;27.2.12479018 cmake;3.22.1'
+
+      - name: Ensure compileSdk Platform Available
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platforms;android-36" "platforms;android-37" || true
+
+      - name: Download Prebuilt Native Deps from Release (${{ inputs.deps_tag }})
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ inputs.deps_tag }}"
+          gh release download "$TAG" -p "native-deps-arm64-v8a.tar.gz" -D /tmp || {
+            echo "ERROR: Release '$TAG' missing native-deps-arm64-v8a.tar.gz."
+            echo "Run workflow '1 - Build Heavy Native Deps (Run Once)' first."
+            exit 1
+          }
+          mkdir -p app/src/main/cpp/third_party
+          tar -xzf /tmp/native-deps-arm64-v8a.tar.gz -C app/src/main/cpp/third_party
+          ls -lh app/src/main/cpp/third_party/luajit/arm64-v8a/libluajit.a
+
+      - name: Prepare Keystore & Gradle Wrapper
+        run: |
+          if [ ! -f debug.keystore ]; then
+            if [ -f debug.keystore.base64 ]; then
+              base64 -d debug.keystore.base64 > debug.keystore
+            else
+              keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+            fi
+          fi
+          chmod +x gradlew
+
+      - name: Build Base Engine APK (Native C++20 Enabled)
+        run: |
+          if [ "${{ inputs.build_type }}" = "release" ]; then
+            ./gradlew assembleRelease -PenableNativeBuild=true
+          else
+            ./gradlew assembleDebug -PenableNativeBuild=true
+          fi
+
+      - name: Verify libmyengine.so Packaged for arm64-v8a
+        run: |
+          APK=$(find app/build/outputs/apk/${{ inputs.build_type }} -name "*.apk" | head -n 1)
+          echo "Inspecting $APK"
+          unzip -l "$APK" | grep -E "lib/arm64-v8a/libmyengine\.so"
+
+      - name: Upload Base APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MyEngine-Base-arm64-${{ inputs.build_type }}
+          path: app/build/outputs/apk/${{ inputs.build_type }}/*.apk

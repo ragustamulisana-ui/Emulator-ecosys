@@ -1,0 +1,31 @@
+<resources>
+    <string name="app_name">MyRom Engine</string>
+    <string name="player_activity_label">MyRom Player</string>
+    <string name="vendor_host_subtitle">ARM64 · GLES 3.0 · LuaJIT 2.1 Runtime</string>
+    <string name="action_open_myrom">Open .myrom</string>
+    <string name="action_open_dev_folder">Open Dev Folder</string>
+    <string name="action_launch_demo">Launch Demo ROM</string>
+    <string name="action_exit_player">Exit Player</string>
+    <string name="action_reload_lua">Reload Lua</string>
+    <string name="action_toggle_hud">Toggle HUD</string>
+    <string name="action_clear_error">Dismiss</string>
+    <string name="cd_back">Navigate back</string>
+    <string name="cd_engine_icon">MyRom Engine emblem</string>
+    <string name="cd_launch_rom">Launch ROM package</string>
+    <string name="cd_inspect_toc">Inspect MYROM1 archive table of contents</string>
+    <string name="cd_copy_snippet">Copy integration snippet</string>
+    <string name="cd_toggle_controls">Toggle virtual gamepad overlay</string>
+    <string name="cd_reload_script">Reload Lua main script</string>
+    <string name="cd_exit_runtime">Exit player runtime</string>
+    <string name="cd_dev_error_log">Lua error console</string>
+    <string name="cd_dpad_up">D-Pad Up</string>
+    <string name="cd_dpad_down">D-Pad Down</string>
+    <string name="cd_dpad_left">D-Pad Left</string>
+    <string name="cd_dpad_right">D-Pad Right</string>
+    <string name="cd_btn_a">Button A</string>
+    <string name="cd_btn_b">Button B</string>
+    <string name="cd_btn_x">Button X</string>
+    <string name="cd_btn_y">Button Y</string>
+    <string name="cd_btn_start">Start button</string>
+    <string name="cd_btn_select">Select button</string>
+</resources>

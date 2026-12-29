@@ -1,0 +1,6 @@
+{
+  "name": "MyRom Engine",
+  "description": "ARM64 OpenGL ES 3.0 + LuaJIT base runtime engine scaffold for .myrom packages and Dev Mode projects.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

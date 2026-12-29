@@ -1,0 +1,171 @@
+#pragma once
+
+namespace myengine::shaders {
+
+// -----------------------------------------------------------------------------
+// Pass 1: Sprite Batch Shader (2D quads, batched in 1 draw call)
+// -----------------------------------------------------------------------------
+inline constexpr const char* kSpriteVert = R"(#version 300 es
+precision highp float;
+layout(location = 0) in vec2 aPos;
+layout(location = 1) in vec2 aUv;
+layout(location = 2) in vec4 aColor;
+
+uniform mat4 uViewProj;
+
+out vec2 vUv;
+out vec4 vColor;
+
+void main() {
+    vUv = aUv;
+    vColor = aColor;
+    gl_Position = uViewProj * vec4(aPos, 0.0, 1.0);
+}
+)";
+
+inline constexpr const char* kSpriteFrag = R"(#version 300 es
+precision mediump float;
+in vec2 vUv;
+in vec4 vColor;
+
+uniform sampler2D uTex;
+out vec4 fragColor;
+
+void main() {
+    vec4 tex = texture(uTex, vUv);
+    fragColor = tex * vColor;
+}
+)";
+
+// -----------------------------------------------------------------------------
+// Pass 1: Hardware Instanced 3D Mesh Shader (glDrawElementsInstanced)
+// Instance buffer layout (20 floats = 80 bytes per instance, uploaded from LuaJIT FFI):
+//   loc 3..6: mat4 model matrix (4 x vec4, divisor = 1)
+//   loc 7:    vec4 tint color   (divisor = 1)
+// -----------------------------------------------------------------------------
+inline constexpr const char* kInstancedVert = R"(#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec2 aUv;
+
+layout(location = 3) in vec4 iRow0;
+layout(location = 4) in vec4 iRow1;
+layout(location = 5) in vec4 iRow2;
+layout(location = 6) in vec4 iRow3;
+layout(location = 7) in vec4 iColor;
+
+uniform mat4 uViewProj;
+
+out vec3 vNormal;
+out vec2 vUv;
+out vec4 vColor;
+out float vViewDist;
+
+void main() {
+    mat4 model = mat4(iRow0, iRow1, iRow2, iRow3);
+    vec4 worldPos = model * vec4(aPos, 1.0);
+    vNormal = mat3(model) * aNormal;
+    vUv = aUv;
+    vColor = iColor;
+    vec4 clipPos = uViewProj * worldPos;
+    vViewDist = clipPos.w;
+    gl_Position = clipPos;
+}
+)";
+
+inline constexpr const char* kInstancedFrag = R"(#version 300 es
+precision mediump float;
+in vec3 vNormal;
+in vec2 vUv;
+in vec4 vColor;
+in float vViewDist;
+
+uniform sampler2D uTex;
+uniform vec3 uLightDir;
+uniform vec3 uFogColor;
+uniform vec2 uFogRange;   // (start, end); disabled when end <= start
+
+out vec4 fragColor;
+
+void main() {
+    vec3 n = normalize(vNormal);
+    float ndl = max(dot(n, normalize(uLightDir)), 0.0);
+    float lit = 0.28 + 0.72 * ndl;
+    vec4 albedo = texture(uTex, vUv) * vColor;
+    vec3 rgb = albedo.rgb * lit;
+    if (uFogRange.y > uFogRange.x) {
+        float f = clamp((vViewDist - uFogRange.x) / (uFogRange.y - uFogRange.x), 0.0, 1.0);
+        rgb = mix(rgb, uFogColor, f);
+    }
+    fragColor = vec4(rgb, albedo.a);
+}
+)";
+
+// -----------------------------------------------------------------------------
+// Pass 3: Screen Pass — Fullscreen Triangle (no VBO needed!)
+// -----------------------------------------------------------------------------
+inline constexpr const char* kScreenVert = R"(#version 300 es
+precision mediump float;
+out vec2 vUv;
+
+void main() {
+    vec2 pos = vec2((gl_VertexID == 1) ? 3.0 : -1.0,
+                    (gl_VertexID == 2) ? 3.0 : -1.0);
+    vUv = pos * 0.5 + 0.5;
+    gl_Position = vec4(pos, 0.0, 1.0);
+}
+)";
+
+// Lightweight AMD CAS-inspired sharpening + 1/4 res additive glow + optional Color LUT
+// Designed specifically to stay ALU-light on PowerVR GE8320 fragment pipes.
+inline constexpr const char* kScreenFrag = R"(#version 300 es
+precision mediump float;
+in vec2 vUv;
+
+uniform sampler2D uMainTex;
+uniform sampler2D uLightTex;
+uniform sampler2D uLutTex;
+uniform vec2 uTexelSize;      // 1.0 / internalResolution
+uniform float uCasSharpness;  // 0.0 .. 1.0
+uniform float uGlowStrength;  // 0.0 .. 2.0
+uniform int uUseLut;          // 0 or 1
+
+out vec4 fragColor;
+
+vec3 applyCasLight(sampler2D tex, vec2 uv, vec2 ts, float sharp) {
+    vec3 c = texture(tex, uv).rgb;
+    if (sharp <= 0.001) return c;
+    vec3 n = texture(tex, uv + vec2(0.0, -ts.y)).rgb;
+    vec3 s = texture(tex, uv + vec2(0.0,  ts.y)).rgb;
+    vec3 w = texture(tex, uv + vec2(-ts.x, 0.0)).rgb;
+    vec3 e = texture(tex, uv + vec2( ts.x, 0.0)).rgb;
+    vec3 mn = min(c, min(min(n, s), min(w, e)));
+    vec3 mx = max(c, max(max(n, s), max(w, e)));
+    vec3 amp = clamp(min(mn, 1.0 - mx) / max(mx, vec3(0.0001)), 0.0, 1.0);
+    float w_k = -mix(0.0, 0.22, sharp);
+    vec3 weight = amp * w_k;
+    return clamp((c + (n + s + w + e) * weight) / (1.0 + 4.0 * weight), 0.0, 1.0);
+}
+
+vec3 sampleLut2D(vec3 color, sampler2D lut) {
+    float blue = clamp(color.b, 0.0, 1.0) * 15.0;
+    float q0 = floor(blue);
+    float q1 = min(15.0, q0 + 1.0);
+    vec2 uv0 = vec2((q0 * 16.0 + color.r * 15.0 + 0.5) / 256.0, (color.g * 15.0 + 0.5) / 16.0);
+    vec2 uv1 = vec2((q1 * 16.0 + color.r * 15.0 + 0.5) / 256.0, (color.g * 15.0 + 0.5) / 16.0);
+    return mix(texture(lut, uv0).rgb, texture(lut, uv1).rgb, fract(blue));
+}
+
+void main() {
+    vec3 base = applyCasLight(uMainTex, vUv, uTexelSize, uCasSharpness);
+    vec3 glow = texture(uLightTex, vUv).rgb * uGlowStrength;
+    vec3 col = clamp(base + glow, 0.0, 1.0);
+    if (uUseLut == 1) {
+        col = sampleLut2D(col, uLutTex);
+    }
+    fragColor = vec4(col, 1.0);
+}
+)";
+
+}  // namespace myengine::shaders
