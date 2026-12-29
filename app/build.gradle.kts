@@ -21,6 +21,9 @@ val enableNativeBuild = forceNativeBuild || (hasNdkDir && hasCmakeDir && luaJitS
 android {
   namespace = "com.example"
   compileSdk { version = release(37) { minorApiLevel = 0 } }
+  if (enableNativeBuild) {
+    ndkVersion = "27.2.12479018"
+  }
 
   defaultConfig {
     applicationId = "com.vendor.myapp"

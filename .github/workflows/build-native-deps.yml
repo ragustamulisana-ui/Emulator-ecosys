@@ -24,10 +24,17 @@ jobs:
       - name: Checkout Project
         uses: actions/checkout@v4
 
-      - name: Setup Android NDK r27c
-        uses: android-actions/setup-android@v3
-        with:
-          packages: 'ndk;27.2.12479018'
+      - name: Setup Android NDK r27c (Keep Latest cmdline-tools)
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          SDKM="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKM" ]; then
+            SDKM="$(which sdkmanager)"
+          fi
+          yes | "$SDKM" --licenses > /dev/null 2>&1 || true
+          "$SDKM" "ndk;27.2.12479018" > /dev/null
 
       - name: Fetch Single-Header Libraries (cgltf, miniaudio, stb, lz4)
         run: |
@@ -43,13 +50,11 @@ jobs:
       - name: Cross-Compile LuaJIT 2.1 GC64 (arm64-v8a API 26)
         run: |
           git clone --depth 1 https://github.com/LuaJIT/LuaJIT.git /tmp/luajit
-          cd /tmp/luajit/src
-
           NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
           NDKBIN="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
           NDKCC="$NDKBIN/aarch64-linux-android26-clang"
 
-          make -j$(nproc) \
+          make -C /tmp/luajit/src -j$(nproc) \
             HOST_CC="gcc" \
             CROSS="$NDKBIN/aarch64-linux-android-" \
             STATIC_CC="$NDKCC" \
@@ -64,8 +69,8 @@ jobs:
 
           OUT="${{ github.workspace }}/app/src/main/cpp/third_party/luajit"
           mkdir -p "$OUT/arm64-v8a" "$OUT/include"
-          cp libluajit.a "$OUT/arm64-v8a/"
-          cp lua.h luaconf.h lualib.h lauxlib.h luajit.h "$OUT/include/"
+          cp /tmp/luajit/src/libluajit.a "$OUT/arm64-v8a/"
+          cp /tmp/luajit/src/{lua.h,luaconf.h,lualib.h,lauxlib.h,luajit.h} "$OUT/include/"
 
       - name: Pack Prebuilt Native Deps Archive
         run: |
@@ -92,5 +97,5 @@ jobs:
           else
             gh release create "$TAG" native-deps-arm64-v8a.tar.gz \
               --title "Prebuilt Native Deps ($TAG)" \
-              --notes "LuaJIT 2.1 GC64 (arm64-v8a API 26) + cgltf + miniaudio + stb_image + lz4."
+              --notes "LuaJIT 2.1 GC64 (arm64-v8a API 26) + cgltf + miniaudio + stb_image + stb_truetype + lz4."
           fi
