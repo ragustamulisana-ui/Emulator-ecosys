@@ -1,0 +1,124 @@
+﻿2026-12-29T06:46:11.9277421Z ##[group]Run set -euo pipefail
+2026-12-29T06:46:11.9277880Z [36;1mset -euo pipefail[0m
+2026-12-29T06:46:11.9278335Z [36;1mgradle --no-daemon --build-cache --parallel assembleRelease[0m
+2026-12-29T06:46:11.9278792Z [36;1mmkdir -p ../build-out[0m
+2026-12-29T06:46:11.9279321Z [36;1mcp app/build/outputs/apk/release/app-release.apk ../build-out/OpenWorldGLES-arm64.apk[0m
+2026-12-29T06:46:11.9279914Z [36;1mls -lh ../build-out/OpenWorldGLES-arm64.apk[0m
+2026-12-29T06:46:11.9280382Z [36;1mecho "=== Verifikasi native library di dalam APK ==="[0m
+2026-12-29T06:46:11.9280932Z [36;1munzip -l ../build-out/OpenWorldGLES-arm64.apk | grep "lib/arm64-v8a/"[0m
+2026-12-29T06:46:11.9281571Z [36;1munzip -l ../build-out/OpenWorldGLES-arm64.apk | grep -q "lib/arm64-v8a/libowemu.so"[0m
+2026-12-29T06:46:11.9282286Z [36;1munzip -l ../build-out/OpenWorldGLES-arm64.apk | grep -q "lib/arm64-v8a/libowemu_v8.so"[0m
+2026-12-29T06:46:11.9282977Z [36;1mif unzip -l ../build-out/OpenWorldGLES-arm64.apk | grep -qE "lib/(armeabi|x86)"; then[0m
+2026-12-29T06:46:11.9283904Z [36;1m  echo "::error::APK tidak boleh mengandung ABI 32-bit atau x86 (khusus arm64-v8a 64-bit)."[0m
+2026-12-29T06:46:11.9284434Z [36;1m  exit 1[0m
+2026-12-29T06:46:11.9284706Z [36;1mfi[0m
+2026-12-29T06:46:11.9285115Z [36;1mapksigner verify --print-certs ../build-out/OpenWorldGLES-arm64.apk[0m
+2026-12-29T06:46:11.9322417Z shell: /usr/bin/bash -e {0}
+2026-12-29T06:46:11.9322745Z env:
+2026-12-29T06:46:11.9323129Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-29T06:46:11.9323719Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-29T06:46:11.9324176Z   MAVEN_ARGS: -ntp
+2026-12-29T06:46:11.9324478Z   ANDROID_HOME: /usr/local/lib/android/sdk
+2026-12-29T06:46:11.9324846Z   ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+2026-12-29T06:46:11.9325242Z   GRADLE_ACTION_ID: gradle/actions/setup-gradle
+2026-12-29T06:46:11.9325620Z   GRADLE_USER_HOME: /home/runner/.gradle
+2026-12-29T06:46:11.9326010Z   GRADLE_BUILD_ACTION_SETUP_COMPLETED: true
+2026-12-29T06:46:11.9326684Z   GRADLE_BUILD_ACTION_CACHE_RESTORED: true
+2026-12-29T06:46:11.9327242Z   DEVELOCITY_INJECTION_INIT_SCRIPT_NAME: gradle-actions.inject-develocity.init.gradle
+2026-12-29T06:46:11.9327801Z   DEVELOCITY_INJECTION_CUSTOM_VALUE: gradle-actions
+2026-12-29T06:46:11.9328197Z   GITHUB_DEPENDENCY_GRAPH_ENABLED: false
+2026-12-29T06:46:11.9328538Z   VERSION_CODE: 26
+2026-12-29T06:46:11.9328812Z   VERSION_NAME: 3.0.26
+2026-12-29T06:46:11.9329095Z ##[endgroup]
+2026-12-29T06:46:13.0568662Z To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.10/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+2026-12-29T06:46:15.2521834Z Daemon will be stopped at the end of the build 
+2026-12-29T06:46:29.4629704Z > Task :app:buildKotlinToolingMetadata
+2026-12-29T06:46:29.4681460Z > Task :app:checkKotlinGradlePluginConfigurationErrors SKIPPED
+2026-12-29T06:46:29.4687207Z > Task :app:preBuild UP-TO-DATE
+2026-12-29T06:46:29.4687988Z > Task :app:preReleaseBuild UP-TO-DATE
+2026-12-29T06:46:29.6523115Z > Task :app:checkReleaseAarMetadata
+2026-12-29T06:46:29.8518840Z > Task :app:generateReleaseResValues FROM-CACHE
+2026-12-29T06:46:29.9533837Z > Task :app:mapReleaseSourceSetPaths
+2026-12-29T06:46:29.9564715Z > Task :app:generateReleaseResources FROM-CACHE
+2026-12-29T06:46:29.9586972Z > Task :app:mergeReleaseResources FROM-CACHE
+2026-12-29T06:46:30.0530164Z > Task :app:packageReleaseResources FROM-CACHE
+2026-12-29T06:46:30.0547192Z > Task :app:parseReleaseLocalResources FROM-CACHE
+2026-12-29T06:46:30.0567129Z > Task :app:createReleaseCompatibleScreenManifests
+2026-12-29T06:46:30.0572779Z > Task :app:extractDeepLinksRelease FROM-CACHE
+2026-12-29T06:46:30.3530247Z > Task :app:processReleaseMainManifest
+2026-12-29T06:46:30.4530753Z > Task :app:processReleaseManifest
+2026-12-29T06:46:30.5520218Z > Task :app:javaPreCompileRelease FROM-CACHE
+2026-12-29T06:46:30.5556426Z > Task :app:processReleaseManifestForPackage
+2026-12-29T06:46:30.6520289Z > Task :app:extractProguardFiles
+2026-12-29T06:46:31.0512110Z > Task :app:processReleaseResources
+2026-12-29T06:46:32.1512522Z > Task :app:configureCMakeRelWithDebInfo[arm64-v8a]
+2026-12-29T06:46:32.3517574Z > Task :app:compileReleaseKotlin FROM-CACHE
+2026-12-29T06:46:32.3537015Z > Task :app:compileReleaseJavaWithJavac NO-SOURCE
+2026-12-29T06:46:33.0541247Z > Task :app:generateReleaseLintVitalReportModel
+2026-12-29T06:47:03.0537416Z > Task :app:lintVitalAnalyzeRelease
+2026-12-29T06:47:03.1530336Z > Task :app:buildCMakeRelWithDebInfo[arm64-v8a][owemu]
+2026-12-29T06:47:26.4547681Z C/C++: ninja: Entering directory `/home/runner/work/Game-weblauncher/Game-weblauncher/android/app/.cxx/RelWithDebInfo/v4f4m697/arm64-v8a'
+2026-12-29T06:47:26.4564598Z C/C++: /usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++ --target=aarch64-none-linux-android24 --sysroot=/usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot -DGLM_ENABLE_EXPERIMENTAL -DGLM_FORCE_RADIANS -DSTB_IMAGE_IMPLEMENTATION_ONCE -Dowemu_EXPORTS -I/home/runner/work/Game-weblauncher/Game-weblauncher/android/app/src/main/cpp -I/home/runner/work/Game-weblauncher/Game-weblauncher/android/app/src/main/cpp/third_party -I/home/runner/work/Game-weblauncher/Game-weblauncher/android/app/src/main/cpp/third_party/glm -I/home/runner/work/Game-weblauncher/Game-weblauncher/android/app/src/main/cpp/third_party/oboe/include -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -std=c++20 -fexceptions -frtti -Wall -O3 -ffast-math -DNDEBUG -O2 -g -DNDEBUG -fPIC -std=c++20 -MD -MT CMakeFiles/owemu.dir/gfx/GrassRenderer.cpp.o -MF CMakeFiles/owemu.dir/gfx/GrassRenderer.cpp.o.d -o CMakeFiles/owemu.dir/gfx/GrassRenderer.cpp.o -c /home/runner/work/Game-weblauncher/Game-weblauncher/android/app/src/main/cpp/gfx/GrassRenderer.cpp
+2026-12-29T06:47:26.4617753Z C/C++: /home/runner/work/Game-weblauncher/Game-weblauncher/android/app/src/main/cpp/gfx/GrassRenderer.cpp:819:69: error: use of undeclared identifier 'hU32'
+2026-12-29T06:47:26.4637209Z C/C++:   819 |             float bw = config_.bladeWidth * (0.82f + 0.36f * hash01(hU32(h0 ^ h2)));
+2026-12-29T06:47:26.4667090Z C/C++:       |                                                                     ^
+2026-12-29T06:47:26.4728598Z C/C++: /home/runner/work/Game-weblauncher/Game-weblauncher/android/app/src/main/cpp/gfx/GrassRenderer.cpp:820:37: error: use of undeclared identifier 'hU32'
+2026-12-29T06:47:26.4737080Z C/C++:   820 |             float colorVar = hash01(hU32(h1 ^ h3));
+2026-12-29T06:47:26.4756840Z C/C++:       |                                     ^
+2026-12-29T06:47:26.4775025Z C/C++: /home/runner/work/Game-weblauncher/Game-weblauncher/android/app/src/main/cpp/gfx/GrassRenderer.cpp:821:37: error: use of undeclared identifier 'hU32'
+2026-12-29T06:47:26.4796945Z C/C++:   821 |             float leanSeed = hash01(hU32(h2 ^ h0));
+2026-12-29T06:47:26.4807842Z C/C++:       |                                     ^
+2026-12-29T06:47:26.4816904Z C/C++: 3 errors generated.
+2026-12-29T06:47:32.6522063Z 
+2026-12-29T06:47:32.6537808Z > Task :app:buildCMakeRelWithDebInfo[arm64-v8a][owemu] FAILED
+2026-12-29T06:47:32.7607074Z 
+2026-12-29T06:47:32.7608426Z gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_4-1798526778696.json
+2026-12-29T06:47:32.7631320Z FAILURE: Build failed with an exception.
+2026-12-29T06:47:32.7632070Z 21 actionable tasks: 13 executed, 8 from cache
+2026-12-29T06:47:32.7646677Z 
+2026-12-29T06:47:32.7666780Z * What went wrong:
+2026-12-29T06:47:32.7668775Z Execution failed for task ':app:buildCMakeRelWithDebInfo[arm64-v8a][owemu]'.
+2026-12-29T06:47:32.7687894Z > com.android.ide.common.process.ProcessException: ninja: Entering directory `/home/runner/work/Game-weblauncher/Game-weblauncher/android/app/.cxx/RelWithDebInfo/v4f4m697/arm64-v8a'
+2026-12-29T06:47:32.7726990Z   [1/87] Building CXX object CMakeFiles/owemu.dir/core/Log.cpp.o
+2026-12-29T06:47:32.7748653Z   [2/87] Building C object CMakeFiles/stb_vorbis.dir/third_party/stb_vorbis.c.o
+2026-12-29T06:47:32.7766829Z   [3/87] Linking C static library libstb_vorbis.a
+2026-12-29T06:47:32.7776636Z   [4/87] Building CXX object CMakeFiles/owemu.dir/core/Storage.cpp.o
+2026-12-29T06:47:32.7782833Z   [5/87] Building CXX object CMakeFiles/owemu.dir/gfx/GLContext.cpp.o
+2026-12-29T06:47:32.7783873Z   [6/87] Building CXX object CMakeFiles/owemu.dir/core/AudioEngine.cpp.o
+2026-12-29T06:47:32.7784845Z   [7/87] Building CXX object CMakeFiles/owemu.dir/gfx/ShaderLib.cpp.o
+2026-12-29T06:47:32.7814381Z   [8/87] Building CXX object CMakeFiles/owemu.dir/gfx/MeshStore.cpp.o
+2026-12-29T06:47:32.7818703Z   [9/87] Building CXX object CMakeFiles/owemu.dir/gfx/WorldRenderer.cpp.o
+2026-12-29T06:47:32.7819840Z   [10/87] Building CXX object CMakeFiles/owemu.dir/gfx/WaterRenderer.cpp.o
+2026-12-29T06:47:32.7821397Z   [11/87] Building CXX object CMakeFiles/owemu.dir/core/Engine.cpp.o
+2026-12-29T06:47:32.7822425Z   [12/87] Building CXX object CMakeFiles/owemu.dir/gfx/GrassRenderer.cpp.o
+2026-12-29T06:47:32.7823456Z   FAILED: CMakeFiles/owemu.dir/gfx/GrassRenderer.cpp.o 
+2026-12-29T06:47:32.7831982Z   /usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++ --target=aarch64-none-linux-android24 --sysroot=/usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot -DGLM_ENABLE_EXPERIMENTAL -DGLM_FORCE_RADIANS -DSTB_IMAGE_IMPLEMENTATION_ONCE -Dowemu_EXPORTS -I/home/runner/work/Game-weblauncher/Game-weblauncher/android/app/src/main/cpp -I/home/runner/work/Game-weblauncher/Game-weblauncher/android/app/src/main/cpp/third_party -I/home/runner/work/Game-weblauncher/Game-weblauncher/android/app/src/main/cpp/third_party/glm -I/home/runner/work/Game-weblauncher/Game-weblauncher/android/app/src/main/cpp/third_party/oboe/include -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -std=c++20 -fexceptions -frtti -Wall -O3 -ffast-math -DNDEBUG -O2 -g -DNDEBUG -fPIC -std=c++20 -MD -MT CMakeFiles/owemu.dir/gfx/GrassRenderer.cpp.o -MF CMakeFiles/owemu.dir/gfx/GrassRenderer.cpp.o.d -o CMakeFiles/owemu.dir/gfx/GrassRenderer.cpp.o -c /home/runner/work/Game-weblauncher/Game-weblauncher/android/app/src/main/cpp/gfx/GrassRenderer.cpp
+2026-12-29T06:47:32.7841569Z   /home/runner/work/Game-weblauncher/Game-weblauncher/android/app/src/main/cpp/gfx/GrassRenderer.cpp:819:69: error: use of undeclared identifier 'hU32'
+2026-12-29T06:47:32.7843232Z     819 |             float bw = config_.bladeWidth * (0.82f + 0.36f * hash01(hU32(h0 ^ h2)));
+2026-12-29T06:47:32.7844645Z         |                                                                     ^
+2026-12-29T06:47:32.7846651Z   /home/runner/work/Game-weblauncher/Game-weblauncher/android/app/src/main/cpp/gfx/GrassRenderer.cpp:820:37: error: use of undeclared identifier 'hU32'
+2026-12-29T06:47:32.7848284Z     820 |             float colorVar = hash01(hU32(h1 ^ h3));
+2026-12-29T06:47:32.7849138Z         |                                     ^
+2026-12-29T06:47:32.7850592Z   /home/runner/work/Game-weblauncher/Game-weblauncher/android/app/src/main/cpp/gfx/GrassRenderer.cpp:821:37: error: use of undeclared identifier 'hU32'
+2026-12-29T06:47:32.7852164Z     821 |             float leanSeed = hash01(hU32(h2 ^ h0));
+2026-12-29T06:47:32.7852981Z         |                                     ^
+2026-12-29T06:47:32.7853713Z   3 errors generated.
+2026-12-29T06:47:32.7854524Z   [13/87] Building CXX object CMakeFiles/owemu.dir/gfx/ShadowPass.cpp.o
+2026-12-29T06:47:32.7855613Z   [14/87] Building CXX object CMakeFiles/owemu.dir/gfx/FoliageLod.cpp.o
+2026-12-29T06:47:32.7856772Z   ninja: build stopped: subcommand failed.
+2026-12-29T06:47:32.7857500Z   
+2026-12-29T06:47:32.7858129Z   C++ build system [build] failed while executing:
+2026-12-29T06:47:32.7859366Z       /usr/local/lib/android/sdk/cmake/3.22.1/bin/ninja \
+2026-12-29T06:47:32.7860209Z         -C \
+2026-12-29T06:47:32.7861240Z         /home/runner/work/Game-weblauncher/Game-weblauncher/android/app/.cxx/RelWithDebInfo/v4f4m697/arm64-v8a \
+2026-12-29T06:47:32.7862354Z         owemu
+2026-12-29T06:47:32.7863156Z     from /home/runner/work/Game-weblauncher/Game-weblauncher/android/app
+2026-12-29T06:47:32.7863821Z 
+2026-12-29T06:47:32.7864134Z * Try:
+2026-12-29T06:47:32.7864877Z > Run with --stacktrace option to get the stack trace.
+2026-12-29T06:47:32.7865822Z > Run with --info or --debug option to get more log output.
+2026-12-29T06:47:32.7890541Z > Run with --scan to get full insights.
+2026-12-29T06:47:32.7891428Z > Get more help at https://help.gradle.org.
+2026-12-29T06:47:32.7892115Z 
+2026-12-29T06:47:32.7892457Z BUILD FAILED in 1m 20s
+2026-12-29T06:47:33.1853277Z ##[error]Process completed with exit code 1.

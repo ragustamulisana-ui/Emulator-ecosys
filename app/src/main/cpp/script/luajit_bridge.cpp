@@ -389,6 +389,16 @@ int l_audio_play_bgm(lua_State* L) {
     return 1;
 }
 
+int l_audio_crossfade_bgm(lua_State* L) {
+    auto* a = GetRegPtr<AudioEngine>(L, "MYENGINE_AUDIO_PTR");
+    const char* path = luaL_checkstring(L, 1);
+    const float duration_sec = static_cast<float>(luaL_optnumber(L, 2, 1.0));
+    const bool loop = lua_isnone(L, 3) ? true : (lua_toboolean(L, 3) != 0);
+    const float vol = static_cast<float>(luaL_optnumber(L, 4, 0.8));
+    lua_pushboolean(L, a->CrossfadeBgm(path, duration_sec, loop, vol));
+    return 1;
+}
+
 int l_audio_stop_bgm(lua_State* L) {
     GetRegPtr<AudioEngine>(L, "MYENGINE_AUDIO_PTR")->StopBgm();
     return 0;
@@ -562,6 +572,81 @@ int l_gfx_set_sky_gradient(lua_State* L) {
 int l_gfx_clear_sky_gradient(lua_State* L) {
     GetRegPtr<GlRenderer>(L, "MYENGINE_RENDERER_PTR")->ClearSkyGradient();
     return 0;
+}
+
+int l_gfx_enable_shadows(lua_State* L) {
+    auto* r = GetRegPtr<GlRenderer>(L, "MYENGINE_RENDERER_PTR");
+    const bool enabled = lua_toboolean(L, 1) != 0;
+    const uint32_t map_size = static_cast<uint32_t>(luaL_optinteger(L, 2, 512));
+    const float extent = static_cast<float>(luaL_optnumber(L, 3, 28.0));
+    lua_pushboolean(L, r->EnableShadows(enabled, map_size, extent));
+    return 1;
+}
+
+int l_gfx_set_shadow_focus(lua_State* L) {
+    auto* r = GetRegPtr<GlRenderer>(L, "MYENGINE_RENDERER_PTR");
+    const float x = static_cast<float>(luaL_checknumber(L, 1));
+    const float y = static_cast<float>(luaL_checknumber(L, 2));
+    const float z = static_cast<float>(luaL_checknumber(L, 3));
+    const float extent = static_cast<float>(luaL_optnumber(L, 4, -1.0));
+    r->SetShadowFocus(x, y, z, extent);
+    return 0;
+}
+
+int l_gfx_set_frustum_culling(lua_State* L) {
+    auto* r = GetRegPtr<GlRenderer>(L, "MYENGINE_RENDERER_PTR");
+    r->SetFrustumCulling(lua_toboolean(L, 1) != 0);
+    return 0;
+}
+
+int l_gfx_load_model_parts(lua_State* L) {
+    auto* vfs = GetRegPtr<MyRomVfs>(L, "MYENGINE_VFS_PTR");
+    auto* r = GetRegPtr<GlRenderer>(L, "MYENGINE_RENDERER_PTR");
+    const char* glb_path = luaL_checkstring(L, 1);
+    const uint32_t max_instances = static_cast<uint32_t>(luaL_optinteger(L, 2, 1));
+
+    std::vector<uint8_t> bytes;
+    std::string err;
+    if (!vfs->ReadAsset(glb_path, bytes, &err)) {
+        if (auto* self = GetBridge(L)) self->EmitLog(std::string("[gfx.load_model_parts] ") + glb_path + ": " + err);
+        lua_pushnil(L);
+        lua_pushstring(L, err.c_str());
+        return 2;
+    }
+
+    std::vector<LoadedModelPart> parts;
+    if (!r->LoadModelPartsFromGltf(bytes.data(), bytes.size(), max_instances, parts, &err)) {
+        if (auto* self = GetBridge(L)) self->EmitLog(std::string("[gfx.load_model_parts] ") + glb_path + ": " + err);
+        lua_pushnil(L);
+        lua_pushstring(L, err.c_str());
+        return 2;
+    }
+
+    lua_createtable(L, static_cast<int>(parts.size()), 0);
+    for (size_t i = 0; i < parts.size(); ++i) {
+        const auto& p = parts[i];
+        lua_createtable(L, 0, 6);
+        lua_pushinteger(L, static_cast<lua_Integer>(p.mesh_id));
+        lua_setfield(L, -2, "mesh_id");
+        lua_pushinteger(L, static_cast<lua_Integer>(p.tex_id));
+        lua_setfield(L, -2, "tex_id");
+        lua_pushlstring(L, p.name.data(), p.name.size());
+        lua_setfield(L, -2, "name");
+        lua_pushboolean(L, p.double_sided ? 1 : 0);
+        lua_setfield(L, -2, "double_sided");
+        lua_pushnumber(L, p.alpha_cutout);
+        lua_setfield(L, -2, "alpha_cutout");
+
+        lua_createtable(L, 4, 0);
+        for (int c = 0; c < 4; ++c) {
+            lua_pushnumber(L, p.base_color[c]);
+            lua_rawseti(L, -2, c + 1);
+        }
+        lua_setfield(L, -2, "color");
+
+        lua_rawseti(L, -2, static_cast<int>(i + 1));
+    }
+    return 1;
 }
 
 int l_lua_print(lua_State* L) {

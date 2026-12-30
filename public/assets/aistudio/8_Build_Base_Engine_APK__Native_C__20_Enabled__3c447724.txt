@@ -1,0 +1,377 @@
+﻿2026-12-30T16:51:23.6824107Z ##[group]Run if [ "release" = "release" ]; then
+2026-12-30T16:51:23.6824536Z [36;1mif [ "release" = "release" ]; then[0m
+2026-12-30T16:51:23.6824984Z [36;1m  ./gradlew assembleRelease -PenableNativeBuild=true --stacktrace[0m
+2026-12-30T16:51:23.6825386Z [36;1melse[0m
+2026-12-30T16:51:23.6825714Z [36;1m  ./gradlew assembleDebug -PenableNativeBuild=true --stacktrace[0m
+2026-12-30T16:51:23.6826130Z [36;1mfi[0m
+2026-12-30T16:51:23.6868740Z shell: /usr/bin/bash -e {0}
+2026-12-30T16:51:23.6869191Z env:
+2026-12-30T16:51:23.6869704Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-30T16:51:23.6870511Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-30T16:51:23.6871196Z   MAVEN_ARGS: -ntp
+2026-12-30T16:51:23.6871603Z   ANDROID_HOME: /usr/local/lib/android/sdk
+2026-12-30T16:51:23.6872123Z   ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+2026-12-30T16:51:23.6872817Z   KEYSTORE_PATH: /home/runner/work/Emulator-ecosys/Emulator-ecosys/my-upload-key.jks
+2026-12-30T16:51:23.6873463Z   STORE_PASSWORD: android
+2026-12-30T16:51:23.6874030Z   KEY_PASSWORD: android
+2026-12-30T16:51:23.6874389Z ##[endgroup]
+2026-12-30T16:51:24.4787021Z 
+2026-12-30T16:51:24.4790317Z Welcome to Gradle 9.3.1!
+2026-12-30T16:51:24.4798087Z 
+2026-12-30T16:51:24.4798687Z Here are the highlights of this release:
+2026-12-30T16:51:24.4799233Z  - Test reporting improvements
+2026-12-30T16:51:24.4799685Z  - Error and warning improvements
+2026-12-30T16:51:24.4800575Z  - Build authoring improvements
+2026-12-30T16:51:24.4800866Z 
+2026-12-30T16:51:24.4801223Z For more details see https://docs.gradle.org/9.3.1/release-notes.html
+2026-12-30T16:51:24.4801694Z 
+2026-12-30T16:51:24.5776947Z Starting a Gradle Daemon (subsequent builds will be faster)
+2026-12-30T16:51:27.4780234Z Calculating task graph as no cached configuration is available for tasks: assembleRelease
+2026-12-30T16:51:42.8828774Z > Task :app:preBuild UP-TO-DATE
+2026-12-30T16:51:42.8854736Z > Task :app:generateReleaseAssets UP-TO-DATE
+2026-12-30T16:51:42.8884386Z > Task :app:preReleaseBuild UP-TO-DATE
+2026-12-30T16:51:42.9787420Z > Task :app:processReleaseGoogleServices FROM-CACHE
+2026-12-30T16:51:43.0794796Z > Task :app:generateReleaseBuildConfig
+2026-12-30T16:51:43.0844647Z > Task :app:generateReleaseResources
+2026-12-30T16:51:43.2784263Z > Task :app:packageReleaseResources
+2026-12-30T16:51:43.4784747Z > Task :app:mergeReleaseJniLibFolders
+2026-12-30T16:51:43.4814606Z > Task :app:javaPreCompileRelease FROM-CACHE
+2026-12-30T16:51:43.8782893Z > Task :app:checkReleaseDuplicateClasses
+2026-12-30T16:51:43.8814944Z > Task :app:mapReleaseSourceSetPaths
+2026-12-30T16:51:43.9815097Z > Task :app:processReleaseNavigationResources
+2026-12-30T16:51:43.9848288Z > Task :app:checkReleaseAarMetadata
+2026-12-30T16:51:43.9904584Z > Task :app:compileReleaseNavigationResources FROM-CACHE
+2026-12-30T16:51:44.0811366Z > Task :app:createReleaseCompatibleScreenManifests
+2026-12-30T16:51:44.1825249Z > Task :app:configureCMakeRelWithDebInfo[arm64-v8a]
+2026-12-30T16:51:45.2804826Z > Task :app:extractDeepLinksRelease FROM-CACHE
+2026-12-30T16:51:45.6855152Z > Task :app:parseReleaseLocalResources
+2026-12-30T16:51:45.8807953Z > Task :app:generateReleaseRFile
+2026-12-30T16:51:46.3794806Z > Task :app:processReleaseMainManifest
+2026-12-30T16:51:46.7786952Z > Task :app:processReleaseManifest
+2026-12-30T16:51:47.6824831Z > Task :app:processReleaseManifestForPackage
+2026-12-30T16:51:47.6929642Z > Task :app:desugarReleaseFileDependencies
+2026-12-30T16:51:47.7005525Z > Task :app:mergeReleaseStartupProfile
+2026-12-30T16:51:48.8781298Z > Task :app:mergeReleaseResources
+2026-12-30T16:51:53.8870005Z 
+2026-12-30T16:51:53.8925333Z > Task :app:buildCMakeRelWithDebInfo[arm64-v8a]
+2026-12-30T16:51:53.8955145Z C/C++: ninja: Entering directory `/home/runner/work/Emulator-ecosys/Emulator-ecosys/app/.cxx/RelWithDebInfo/m5ih6i54/arm64-v8a'
+2026-12-30T16:51:53.9037994Z C/C++: /usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++ --target=aarch64-none-linux-android26 --sysroot=/usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot -DCGLTF_IMPLEMENTATION=1 -DEGL_EGLEXT_PROTOTYPES=1 -DGL_GLEXT_PROTOTYPES=1 -DMA_ENABLE_AAUDIO=1 -DMA_ENABLE_OPENSL=1 -DMA_NO_ALSA=1 -DMA_NO_AUDIO4=1 -DMA_NO_COREAUDIO=1 -DMA_NO_DSOUND=1 -DMA_NO_GENERATION=1 -DMA_NO_JACK=1 -DMA_NO_OSS=1 -DMA_NO_PULSEAUDIO=1 -DMA_NO_SNDIO=1 -DMA_NO_WASAPI=1 -DMA_NO_WINMM=1 -DMYENGINE_USE_MMAP=0 -DSTB_IMAGE_IMPLEMENTATION=1 -Dmyengine_EXPORTS -I/home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp -I/home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp/third_party/cgltf -I/home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp/third_party/miniaudio -I/home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp/third_party/stb -I/home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp/third_party/lz4 -isystem /home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp/third_party/luajit/include -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -std=c++20 -O3 -fno-rtti -fno-exceptions -ffast-math -Wall -Wextra -Wno-unused-parameter -O2 -g -DNDEBUG -fPIC -std=c++20 -fno-rtti -fno-exceptions -O3 -ffast-math -ftree-vectorize -fvisibility=hidden -fvisibility-inlines-hidden -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -std=c++20 -MD -MT CMakeFiles/myengine.dir/script/luajit_bridge.cpp.o -MF CMakeFiles/myengine.dir/script/luajit_bridge.cpp.o.d -o CMakeFiles/myengine.dir/script/luajit_bridge.cpp.o -c /home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp/script/luajit_bridge.cpp
+2026-12-30T16:51:53.9105537Z C/C++: /home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp/script/luajit_bridge.cpp:1002:28: error: use of undeclared identifier 'l_gfx_enable_shadows'
+2026-12-30T16:51:53.9186583Z C/C++:  1002 |         {"enable_shadows", l_gfx_enable_shadows},
+2026-12-30T16:51:53.9252333Z C/C++:       |                            ^
+2026-12-30T16:51:53.9261728Z C/C++: /home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp/script/luajit_bridge.cpp:1003:30: error: use of undeclared identifier 'l_gfx_set_shadow_focus'
+2026-12-30T16:51:53.9374918Z C/C++:  1003 |         {"set_shadow_focus", l_gfx_set_shadow_focus},
+2026-12-30T16:51:53.9424809Z C/C++:       |                              ^
+2026-12-30T16:51:53.9495378Z C/C++: /home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp/script/luajit_bridge.cpp:1004:33: error: use of undeclared identifier 'l_gfx_set_frustum_culling'
+2026-12-30T16:51:53.9518310Z C/C++:  1004 |         {"set_frustum_culling", l_gfx_set_frustum_culling},
+2026-12-30T16:51:53.9614801Z C/C++:       |                                 ^
+2026-12-30T16:51:53.9695359Z C/C++: /home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp/script/luajit_bridge.cpp:1005:30: error: use of undeclared identifier 'l_gfx_load_model_parts'
+2026-12-30T16:51:53.9735398Z C/C++:  1005 |         {"load_model_parts", l_gfx_load_model_parts},
+2026-12-30T16:51:53.9784579Z C/C++:       |                              ^
+2026-12-30T16:51:53.9895794Z C/C++: /home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp/script/luajit_bridge.cpp:1025:27: error: use of undeclared identifier 'l_audio_crossfade_bgm'; did you mean 'l_audio_resume_bgm'?
+2026-12-30T16:51:53.9964840Z C/C++:  1025 |         {"crossfade_bgm", l_audio_crossfade_bgm},
+2026-12-30T16:51:53.9994661Z C/C++:       |                           ^~~~~~~~~~~~~~~~~~~~~
+2026-12-30T16:51:54.0034715Z C/C++:       |                           l_audio_resume_bgm
+2026-12-30T16:51:54.0035950Z C/C++: /home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp/script/luajit_bridge.cpp:402:5: note: 'l_audio_resume_bgm' declared here
+2026-12-30T16:51:54.0037072Z C/C++:   402 | int l_audio_resume_bgm(lua_State* L) {
+2026-12-30T16:51:54.0037672Z C/C++:       |     ^
+2026-12-30T16:51:54.0038050Z C/C++: 5 errors generated.
+2026-12-30T16:52:15.8782519Z 
+2026-12-30T16:52:15.8854861Z > Task :app:kspReleaseKotlin
+2026-12-30T16:52:17.6782198Z > Task :app:mergeExtDexRelease
+2026-12-30T16:52:18.8794770Z > Task :app:processReleaseResources
+2026-12-30T16:52:22.2804831Z > Task :app:buildCMakeRelWithDebInfo[arm64-v8a] FAILED
+2026-12-30T16:53:08.4825229Z 
+2026-12-30T16:53:08.4906966Z FAILURE: Build failed with an exception.
+2026-12-30T16:53:08.4984413Z 
+2026-12-30T16:53:08.5014946Z * What went wrong:
+2026-12-30T16:53:08.5015965Z Execution failed for task ':app:buildCMakeRelWithDebInfo[arm64-v8a]'.
+2026-12-30T16:53:08.5017942Z > com.android.ide.common.process.ProcessException: ninja: Entering directory `/home/runner/work/Emulator-ecosys/Emulator-ecosys/app/.cxx/RelWithDebInfo/m5ih6i54/arm64-v8a'
+2026-12-30T16:53:08.5019771Z   [1/11] Building CXX object CMakeFiles/myengine.dir/gfx/ktx_loader.cpp.o
+2026-12-30T16:53:08.5020814Z   [2/11] Building CXX object CMakeFiles/myengine.dir/core/engine_core.cpp.o
+2026-12-30T16:53:08.5021863Z   [3/11] Building CXX object CMakeFiles/myengine.dir/core/myrom_vfs.cpp.o
+2026-12-30T16:53:08.5022858Z   [4/11] Building CXX object CMakeFiles/myengine.dir/gfx/font_atlas.cpp.o
+2026-12-30T16:53:08.5024053Z   [5/11] Building CXX object CMakeFiles/myengine.dir/script/luajit_bridge.cpp.o
+2026-12-30T16:53:08.5025071Z   FAILED: CMakeFiles/myengine.dir/script/luajit_bridge.cpp.o 
+2026-12-30T16:53:08.5036773Z   /usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++ --target=aarch64-none-linux-android26 --sysroot=/usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot -DCGLTF_IMPLEMENTATION=1 -DEGL_EGLEXT_PROTOTYPES=1 -DGL_GLEXT_PROTOTYPES=1 -DMA_ENABLE_AAUDIO=1 -DMA_ENABLE_OPENSL=1 -DMA_NO_ALSA=1 -DMA_NO_AUDIO4=1 -DMA_NO_COREAUDIO=1 -DMA_NO_DSOUND=1 -DMA_NO_GENERATION=1 -DMA_NO_JACK=1 -DMA_NO_OSS=1 -DMA_NO_PULSEAUDIO=1 -DMA_NO_SNDIO=1 -DMA_NO_WASAPI=1 -DMA_NO_WINMM=1 -DMYENGINE_USE_MMAP=0 -DSTB_IMAGE_IMPLEMENTATION=1 -Dmyengine_EXPORTS -I/home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp -I/home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp/third_party/cgltf -I/home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp/third_party/miniaudio -I/home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp/third_party/stb -I/home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp/third_party/lz4 -isystem /home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp/third_party/luajit/include -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -std=c++20 -O3 -fno-rtti -fno-exceptions -ffast-math -Wall -Wextra -Wno-unused-parameter -O2 -g -DNDEBUG -fPIC -std=c++20 -fno-rtti -fno-exceptions -O3 -ffast-math -ftree-vectorize -fvisibility=hidden -fvisibility-inlines-hidden -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -std=c++20 -MD -MT CMakeFiles/myengine.dir/script/luajit_bridge.cpp.o -MF CMakeFiles/myengine.dir/script/luajit_bridge.cpp.o.d -o CMakeFiles/myengine.dir/script/luajit_bridge.cpp.o -c /home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp/script/luajit_bridge.cpp
+2026-12-30T16:53:08.5050262Z   /home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp/script/luajit_bridge.cpp:1002:28: error: use of undeclared identifier 'l_gfx_enable_shadows'
+2026-12-30T16:53:08.5051753Z    1002 |         {"enable_shadows", l_gfx_enable_shadows},
+2026-12-30T16:53:08.5052527Z         |                            ^
+2026-12-30T16:53:08.5054170Z   /home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp/script/luajit_bridge.cpp:1003:30: error: use of undeclared identifier 'l_gfx_set_shadow_focus'
+2026-12-30T16:53:08.5055677Z    1003 |         {"set_shadow_focus", l_gfx_set_shadow_focus},
+2026-12-30T16:53:08.5056442Z         |                              ^
+2026-12-30T16:53:08.5057850Z   /home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp/script/luajit_bridge.cpp:1004:33: error: use of undeclared identifier 'l_gfx_set_frustum_culling'
+2026-12-30T16:53:08.5059713Z    1004 |         {"set_frustum_culling", l_gfx_set_frustum_culling},
+2026-12-30T16:53:08.5060501Z         |                                 ^
+2026-12-30T16:53:08.5061878Z   /home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp/script/luajit_bridge.cpp:1005:30: error: use of undeclared identifier 'l_gfx_load_model_parts'
+2026-12-30T16:53:08.5063352Z    1005 |         {"load_model_parts", l_gfx_load_model_parts},
+2026-12-30T16:53:08.5064292Z         |                              ^
+2026-12-30T16:53:08.5065865Z   /home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp/script/luajit_bridge.cpp:1025:27: error: use of undeclared identifier 'l_audio_crossfade_bgm'; did you mean 'l_audio_resume_bgm'?
+2026-12-30T16:53:08.5067502Z    1025 |         {"crossfade_bgm", l_audio_crossfade_bgm},
+2026-12-30T16:53:08.5068140Z 26 actionable tasks: 22 executed, 4 from cache
+2026-12-30T16:53:08.5068907Z         |                           ^~~~~~~~~~~~~~~~~~~~~
+2026-12-30T16:53:08.5069621Z         |                           l_audio_resume_bgm
+2026-12-30T16:53:08.5071054Z   /home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp/script/luajit_bridge.cpp:402:5: note: 'l_audio_resume_bgm' declared here
+2026-12-30T16:53:08.5072489Z     402 | int l_audio_resume_bgm(lua_State* L) {
+2026-12-30T16:53:08.5073415Z         |     ^
+2026-12-30T16:53:08.5074144Z   5 errors generated.
+2026-12-30T16:53:08.5074901Z   [6/11] Building CXX object CMakeFiles/myengine.dir/jni/jni_bridge.cpp.o
+2026-12-30T16:53:08.5075917Z   [7/11] Building CXX object CMakeFiles/myengine.dir/gfx/gltf_loader.cpp.o
+2026-12-30T16:53:08.5076919Z   [8/11] Building C object CMakeFiles/myengine.dir/third_party/lz4/lz4.c.o
+2026-12-30T16:53:08.5077920Z   [9/11] Building CXX object CMakeFiles/myengine.dir/gfx/gl_renderer.cpp.o
+2026-12-30T16:53:08.5078955Z   [10/11] Building CXX object CMakeFiles/myengine.dir/audio/audio_engine.cpp.o
+2026-12-30T16:53:08.5079863Z   ninja: build stopped: subcommand failed.
+2026-12-30T16:53:08.5080529Z   
+2026-12-30T16:53:08.5081118Z   C++ build system [build] failed while executing:
+2026-12-30T16:53:08.5081912Z       /usr/local/lib/android/sdk/cmake/3.22.1/bin/ninja \
+2026-12-30T16:53:08.5082647Z         -C \
+2026-12-30T16:53:08.5083529Z         /home/runner/work/Emulator-ecosys/Emulator-ecosys/app/.cxx/RelWithDebInfo/m5ih6i54/arm64-v8a \
+2026-12-30T16:53:08.5084738Z         myengine
+2026-12-30T16:53:08.5085445Z     from /home/runner/work/Emulator-ecosys/Emulator-ecosys/app
+2026-12-30T16:53:08.5086114Z 
+2026-12-30T16:53:08.5086445Z * Try:
+2026-12-30T16:53:08.5087086Z > Run with --info or --debug option to get more log output.
+2026-12-30T16:53:08.5088049Z > Run with --scan to get full insights from a Build Scan (powered by Develocity).
+2026-12-30T16:53:08.5088992Z > Get more help at https://help.gradle.org.
+2026-12-30T16:53:08.5089520Z 
+2026-12-30T16:53:08.5089864Z * Exception is:
+2026-12-30T16:53:08.5090910Z org.gradle.api.tasks.TaskExecutionException: Execution failed for task ':app:buildCMakeRelWithDebInfo[arm64-v8a]'.
+2026-12-30T16:53:08.5092759Z 	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.lambda$executeIfValid$1(ExecuteActionsTaskExecuter.java:135)
+2026-12-30T16:53:08.5094453Z 	at org.gradle.internal.Try$Failure.ifSuccessfulOrElse(Try.java:288)
+2026-12-30T16:53:08.5095917Z 	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.executeIfValid(ExecuteActionsTaskExecuter.java:133)
+2026-12-30T16:53:08.5097794Z 	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.execute(ExecuteActionsTaskExecuter.java:121)
+2026-12-30T16:53:08.5099776Z 	at org.gradle.api.internal.tasks.execution.ProblemsTaskPathTrackingTaskExecuter.execute(ProblemsTaskPathTrackingTaskExecuter.java:41)
+2026-12-30T16:53:08.5101801Z 	at org.gradle.api.internal.tasks.execution.FinalizePropertiesTaskExecuter.execute(FinalizePropertiesTaskExecuter.java:46)
+2026-12-30T16:53:08.5104194Z 	at org.gradle.api.internal.tasks.execution.ResolveTaskExecutionModeExecuter.execute(ResolveTaskExecutionModeExecuter.java:51)
+2026-12-30T16:53:08.5106127Z 	at org.gradle.api.internal.tasks.execution.SkipTaskWithNoActionsExecuter.execute(SkipTaskWithNoActionsExecuter.java:57)
+2026-12-30T16:53:08.5107915Z 	at org.gradle.api.internal.tasks.execution.SkipOnlyIfTaskExecuter.execute(SkipOnlyIfTaskExecuter.java:74)
+2026-12-30T16:53:08.5109708Z 	at org.gradle.api.internal.tasks.execution.CatchExceptionTaskExecuter.execute(CatchExceptionTaskExecuter.java:36)
+2026-12-30T16:53:08.5111479Z 	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter$1.executeTask(EventFiringTaskExecuter.java:77)
+2026-12-30T16:53:08.5113134Z 	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter$1.call(EventFiringTaskExecuter.java:55)
+2026-12-30T16:53:08.5114893Z 	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter$1.call(EventFiringTaskExecuter.java:52)
+2026-12-30T16:53:08.5116721Z 	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:209)
+2026-12-30T16:53:08.5118809Z 	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:204)
+2026-12-30T16:53:08.5120688Z 	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:66)
+2026-12-30T16:53:08.5122837Z 	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:59)
+2026-12-30T16:53:08.5124834Z 	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:166)
+2026-12-30T16:53:08.5126573Z 	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:59)
+2026-12-30T16:53:08.5136768Z 	at org.gradle.internal.operations.DefaultBuildOperationRunner.call(DefaultBuildOperationRunner.java:53)
+2026-12-30T16:53:08.5138253Z 	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter.execute(EventFiringTaskExecuter.java:52)
+2026-12-30T16:53:08.5139663Z 	at org.gradle.execution.plan.DefaultNodeExecutor.executeLocalTaskNode(DefaultNodeExecutor.java:55)
+2026-12-30T16:53:08.5140888Z 	at org.gradle.execution.plan.DefaultNodeExecutor.execute(DefaultNodeExecutor.java:34)
+2026-12-30T16:53:08.5142322Z 	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$InvokeNodeExecutorsAction.execute(DefaultTaskExecutionGraph.java:355)
+2026-12-30T16:53:08.5144432Z 	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$InvokeNodeExecutorsAction.execute(DefaultTaskExecutionGraph.java:343)
+2026-12-30T16:53:08.5146290Z 	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$BuildOperationAwareExecutionAction.lambda$execute$0(DefaultTaskExecutionGraph.java:339)
+2026-12-30T16:53:08.5148035Z 	at org.gradle.internal.operations.CurrentBuildOperationRef.with(CurrentBuildOperationRef.java:84)
+2026-12-30T16:53:08.5149641Z 	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$BuildOperationAwareExecutionAction.execute(DefaultTaskExecutionGraph.java:339)
+2026-12-30T16:53:08.5151578Z 	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$BuildOperationAwareExecutionAction.execute(DefaultTaskExecutionGraph.java:328)
+2026-12-30T16:53:08.5153207Z 	at org.gradle.execution.plan.DefaultPlanExecutor$ExecutorWorker.execute(DefaultPlanExecutor.java:459)
+2026-12-30T16:53:08.5154708Z 	at org.gradle.execution.plan.DefaultPlanExecutor$ExecutorWorker.run(DefaultPlanExecutor.java:376)
+2026-12-30T16:53:08.5156074Z 	at org.gradle.internal.concurrent.ExecutorPolicy$CatchAndRecordFailures.onExecute(ExecutorPolicy.java:64)
+2026-12-30T16:53:08.5157410Z 	at org.gradle.internal.concurrent.AbstractManagedExecutor$1.run(AbstractManagedExecutor.java:47)
+2026-12-30T16:53:08.5159446Z Caused by: org.gradle.internal.UncheckedException: com.android.ide.common.process.ProcessException: ninja: Entering directory `/home/runner/work/Emulator-ecosys/Emulator-ecosys/app/.cxx/RelWithDebInfo/m5ih6i54/arm64-v8a'
+2026-12-30T16:53:08.5161546Z [1/11] Building CXX object CMakeFiles/myengine.dir/gfx/ktx_loader.cpp.o
+2026-12-30T16:53:08.5162384Z [2/11] Building CXX object CMakeFiles/myengine.dir/core/engine_core.cpp.o
+2026-12-30T16:53:08.5163177Z [3/11] Building CXX object CMakeFiles/myengine.dir/core/myrom_vfs.cpp.o
+2026-12-30T16:53:08.5178321Z [4/11] Building CXX object CMakeFiles/myengine.dir/gfx/font_atlas.cpp.o
+2026-12-30T16:53:08.5179239Z [5/11] Building CXX object CMakeFiles/myengine.dir/script/luajit_bridge.cpp.o
+2026-12-30T16:53:08.5180055Z FAILED: CMakeFiles/myengine.dir/script/luajit_bridge.cpp.o 
+2026-12-30T16:53:08.5191548Z /usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++ --target=aarch64-none-linux-android26 --sysroot=/usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot -DCGLTF_IMPLEMENTATION=1 -DEGL_EGLEXT_PROTOTYPES=1 -DGL_GLEXT_PROTOTYPES=1 -DMA_ENABLE_AAUDIO=1 -DMA_ENABLE_OPENSL=1 -DMA_NO_ALSA=1 -DMA_NO_AUDIO4=1 -DMA_NO_COREAUDIO=1 -DMA_NO_DSOUND=1 -DMA_NO_GENERATION=1 -DMA_NO_JACK=1 -DMA_NO_OSS=1 -DMA_NO_PULSEAUDIO=1 -DMA_NO_SNDIO=1 -DMA_NO_WASAPI=1 -DMA_NO_WINMM=1 -DMYENGINE_USE_MMAP=0 -DSTB_IMAGE_IMPLEMENTATION=1 -Dmyengine_EXPORTS -I/home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp -I/home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp/third_party/cgltf -I/home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp/third_party/miniaudio -I/home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp/third_party/stb -I/home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp/third_party/lz4 -isystem /home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp/third_party/luajit/include -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -std=c++20 -O3 -fno-rtti -fno-exceptions -ffast-math -Wall -Wextra -Wno-unused-parameter -O2 -g -DNDEBUG -fPIC -std=c++20 -fno-rtti -fno-exceptions -O3 -ffast-math -ftree-vectorize -fvisibility=hidden -fvisibility-inlines-hidden -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -std=c++20 -MD -MT CMakeFiles/myengine.dir/script/luajit_bridge.cpp.o -MF CMakeFiles/myengine.dir/script/luajit_bridge.cpp.o.d -o CMakeFiles/myengine.dir/script/luajit_bridge.cpp.o -c /home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp/script/luajit_bridge.cpp
+2026-12-30T16:53:08.5205060Z /home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp/script/luajit_bridge.cpp:1002:28: error: use of undeclared identifier 'l_gfx_enable_shadows'
+2026-12-30T16:53:08.5206327Z  1002 |         {"enable_shadows", l_gfx_enable_shadows},
+2026-12-30T16:53:08.5206872Z       |                            ^
+2026-12-30T16:53:08.5208002Z /home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp/script/luajit_bridge.cpp:1003:30: error: use of undeclared identifier 'l_gfx_set_shadow_focus'
+2026-12-30T16:53:08.5209246Z  1003 |         {"set_shadow_focus", l_gfx_set_shadow_focus},
+2026-12-30T16:53:08.5209808Z       |                              ^
+2026-12-30T16:53:08.5210953Z /home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp/script/luajit_bridge.cpp:1004:33: error: use of undeclared identifier 'l_gfx_set_frustum_culling'
+2026-12-30T16:53:08.5212209Z  1004 |         {"set_frustum_culling", l_gfx_set_frustum_culling},
+2026-12-30T16:53:08.5212789Z       |                                 ^
+2026-12-30T16:53:08.5214187Z /home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp/script/luajit_bridge.cpp:1005:30: error: use of undeclared identifier 'l_gfx_load_model_parts'
+2026-12-30T16:53:08.5215449Z  1005 |         {"load_model_parts", l_gfx_load_model_parts},
+2026-12-30T16:53:08.5215985Z       |                              ^
+2026-12-30T16:53:08.5217296Z /home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp/script/luajit_bridge.cpp:1025:27: error: use of undeclared identifier 'l_audio_crossfade_bgm'; did you mean 'l_audio_resume_bgm'?
+2026-12-30T16:53:08.5219054Z  1025 |         {"crossfade_bgm", l_audio_crossfade_bgm},
+2026-12-30T16:53:08.5219620Z       |                           ^~~~~~~~~~~~~~~~~~~~~
+2026-12-30T16:53:08.5220129Z       |                           l_audio_resume_bgm
+2026-12-30T16:53:08.5221204Z /home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp/script/luajit_bridge.cpp:402:5: note: 'l_audio_resume_bgm' declared here
+2026-12-30T16:53:08.5222257Z   402 | int l_audio_resume_bgm(lua_State* L) {
+2026-12-30T16:53:08.5222744Z       |     ^
+2026-12-30T16:53:08.5223088Z 5 errors generated.
+2026-12-30T16:53:08.5223875Z [6/11] Building CXX object CMakeFiles/myengine.dir/jni/jni_bridge.cpp.o
+2026-12-30T16:53:08.5224680Z [7/11] Building CXX object CMakeFiles/myengine.dir/gfx/gltf_loader.cpp.o
+2026-12-30T16:53:08.5225465Z [8/11] Building C object CMakeFiles/myengine.dir/third_party/lz4/lz4.c.o
+2026-12-30T16:53:08.5226170Z [9/11] Building CXX object CMakeFiles/myengine.dir/gfx/gl_renderer.cpp.o
+2026-12-30T16:53:08.5226962Z [10/11] Building CXX object CMakeFiles/myengine.dir/audio/audio_engine.cpp.o
+2026-12-30T16:53:08.5227617Z ninja: build stopped: subcommand failed.
+2026-12-30T16:53:08.5227927Z 
+2026-12-30T16:53:08.5228135Z C++ build system [build] failed while executing:
+2026-12-30T16:53:08.5228717Z     /usr/local/lib/android/sdk/cmake/3.22.1/bin/ninja \
+2026-12-30T16:53:08.5229223Z       -C \
+2026-12-30T16:53:08.5230136Z       /home/runner/work/Emulator-ecosys/Emulator-ecosys/app/.cxx/RelWithDebInfo/m5ih6i54/arm64-v8a \
+2026-12-30T16:53:08.5230899Z       myengine
+2026-12-30T16:53:08.5231368Z   from /home/runner/work/Emulator-ecosys/Emulator-ecosys/app
+2026-12-30T16:53:08.5232344Z 	at org.gradle.internal.UncheckedException.throwAsUncheckedException(UncheckedException.java:69)
+2026-12-30T16:53:08.5233773Z 	at org.gradle.internal.UncheckedException.throwAsUncheckedException(UncheckedException.java:42)
+2026-12-30T16:53:08.5234860Z 	at org.gradle.internal.reflect.JavaMethod.invoke(JavaMethod.java:129)
+2026-12-30T16:53:08.5236036Z 	at org.gradle.api.internal.project.taskfactory.StandardTaskAction.doExecute(StandardTaskAction.java:58)
+2026-12-30T16:53:08.5237397Z 	at org.gradle.api.internal.project.taskfactory.StandardTaskAction.execute(StandardTaskAction.java:51)
+2026-12-30T16:53:08.5238816Z 	at org.gradle.api.internal.project.taskfactory.StandardTaskAction.execute(StandardTaskAction.java:29)
+2026-12-30T16:53:08.5240057Z 	at org.gradle.api.internal.tasks.execution.TaskExecution$3.run(TaskExecution.java:259)
+2026-12-30T16:53:08.5241347Z 	at org.gradle.internal.operations.DefaultBuildOperationRunner$1.execute(DefaultBuildOperationRunner.java:29)
+2026-12-30T16:53:08.5242799Z 	at org.gradle.internal.operations.DefaultBuildOperationRunner$1.execute(DefaultBuildOperationRunner.java:26)
+2026-12-30T16:53:08.5244393Z 	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:66)
+2026-12-30T16:53:08.5245815Z 	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:59)
+2026-12-30T16:53:08.5247361Z 	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:166)
+2026-12-30T16:53:08.5248833Z 	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:59)
+2026-12-30T16:53:08.5250264Z 	at org.gradle.internal.operations.DefaultBuildOperationRunner.run(DefaultBuildOperationRunner.java:47)
+2026-12-30T16:53:08.5251564Z 	at org.gradle.api.internal.tasks.execution.TaskExecution.executeAction(TaskExecution.java:244)
+2026-12-30T16:53:08.5252729Z 	at org.gradle.api.internal.tasks.execution.TaskExecution.executeActions(TaskExecution.java:227)
+2026-12-30T16:53:08.5254258Z 	at org.gradle.api.internal.tasks.execution.TaskExecution.executeWithPreviousOutputFiles(TaskExecution.java:210)
+2026-12-30T16:53:08.5255660Z 	at org.gradle.api.internal.tasks.execution.TaskExecution.execute(TaskExecution.java:176)
+2026-12-30T16:53:08.5257169Z 	at org.gradle.internal.execution.steps.ExecuteStep.executeInternal(ExecuteStep.java:110)
+2026-12-30T16:53:08.5258266Z 	at org.gradle.internal.execution.steps.ExecuteStep.access$000(ExecuteStep.java:47)
+2026-12-30T16:53:08.5259291Z 	at org.gradle.internal.execution.steps.ExecuteStep$1.call(ExecuteStep.java:64)
+2026-12-30T16:53:08.5260292Z 	at org.gradle.internal.execution.steps.ExecuteStep$1.call(ExecuteStep.java:61)
+2026-12-30T16:53:08.5261732Z 	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:209)
+2026-12-30T16:53:08.5263742Z 	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:204)
+2026-12-30T16:53:08.5265409Z 	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:66)
+2026-12-30T16:53:08.5266822Z 	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:59)
+2026-12-30T16:53:08.5268300Z 	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:166)
+2026-12-30T16:53:08.5269783Z 	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:59)
+2026-12-30T16:53:08.5271232Z 	at org.gradle.internal.operations.DefaultBuildOperationRunner.call(DefaultBuildOperationRunner.java:53)
+2026-12-30T16:53:08.5272639Z 	at org.gradle.internal.execution.steps.ExecuteStep.execute(ExecuteStep.java:61)
+2026-12-30T16:53:08.5273770Z 	at org.gradle.internal.execution.steps.ExecuteStep.execute(ExecuteStep.java:47)
+2026-12-30T16:53:08.5274907Z 	at org.gradle.internal.execution.steps.CancelExecutionStep.execute(CancelExecutionStep.java:42)
+2026-12-30T16:53:08.5276171Z 	at org.gradle.internal.execution.steps.TimeoutStep.executeWithoutTimeout(TimeoutStep.java:75)
+2026-12-30T16:53:08.5277321Z 	at org.gradle.internal.execution.steps.TimeoutStep.execute(TimeoutStep.java:55)
+2026-12-30T16:53:08.5278579Z 	at org.gradle.internal.execution.steps.PreCreateOutputParentsStep.execute(PreCreateOutputParentsStep.java:51)
+2026-12-30T16:53:08.5280072Z 	at org.gradle.internal.execution.steps.PreCreateOutputParentsStep.execute(PreCreateOutputParentsStep.java:29)
+2026-12-30T16:53:08.5281658Z 	at org.gradle.internal.execution.steps.RemovePreviousOutputsStep.executeMutable(RemovePreviousOutputsStep.java:70)
+2026-12-30T16:53:08.5283282Z 	at org.gradle.internal.execution.steps.RemovePreviousOutputsStep.executeMutable(RemovePreviousOutputsStep.java:40)
+2026-12-30T16:53:08.5284759Z 	at org.gradle.internal.execution.steps.MutableStep.execute(MutableStep.java:25)
+2026-12-30T16:53:08.5286047Z 	at org.gradle.internal.execution.steps.BroadcastChangingOutputsStep.execute(BroadcastChangingOutputsStep.java:62)
+2026-12-30T16:53:08.5287639Z 	at org.gradle.internal.execution.steps.BroadcastChangingOutputsStep.execute(BroadcastChangingOutputsStep.java:27)
+2026-12-30T16:53:08.5289305Z 	at org.gradle.internal.execution.steps.CaptureOutputsAfterExecutionStep.execute(CaptureOutputsAfterExecutionStep.java:69)
+2026-12-30T16:53:08.5291039Z 	at org.gradle.internal.execution.steps.CaptureOutputsAfterExecutionStep.execute(CaptureOutputsAfterExecutionStep.java:46)
+2026-12-30T16:53:08.5292669Z 	at org.gradle.internal.execution.steps.ResolveInputChangesStep.executeMutable(ResolveInputChangesStep.java:39)
+2026-12-30T16:53:08.5294364Z 	at org.gradle.internal.execution.steps.ResolveInputChangesStep.executeMutable(ResolveInputChangesStep.java:28)
+2026-12-30T16:53:08.5295677Z 	at org.gradle.internal.execution.steps.MutableStep.execute(MutableStep.java:25)
+2026-12-30T16:53:08.5296878Z 	at org.gradle.internal.execution.steps.BuildCacheStep.executeWithoutCache(BuildCacheStep.java:192)
+2026-12-30T16:53:08.5298175Z 	at org.gradle.internal.execution.steps.BuildCacheStep.lambda$execute$1(BuildCacheStep.java:76)
+2026-12-30T16:53:08.5299155Z 	at org.gradle.internal.Either$Right.fold(Either.java:176)
+2026-12-30T16:53:08.5300006Z 	at org.gradle.internal.execution.caching.CachingState.fold(CachingState.java:62)
+2026-12-30T16:53:08.5301326Z 	at org.gradle.internal.execution.steps.BuildCacheStep.execute(BuildCacheStep.java:74)
+2026-12-30T16:53:08.5302439Z 	at org.gradle.internal.execution.steps.BuildCacheStep.execute(BuildCacheStep.java:49)
+2026-12-30T16:53:08.5303863Z 	at org.gradle.internal.execution.steps.StoreExecutionStateStep.execute(StoreExecutionStateStep.java:46)
+2026-12-30T16:53:08.5305288Z 	at org.gradle.internal.execution.steps.StoreExecutionStateStep.execute(StoreExecutionStateStep.java:35)
+2026-12-30T16:53:08.5306655Z 	at org.gradle.internal.execution.steps.SkipUpToDateStep.executeBecause(SkipUpToDateStep.java:75)
+2026-12-30T16:53:08.5307963Z 	at org.gradle.internal.execution.steps.SkipUpToDateStep.lambda$execute$2(SkipUpToDateStep.java:53)
+2026-12-30T16:53:08.5309218Z 	at org.gradle.internal.execution.steps.SkipUpToDateStep.execute(SkipUpToDateStep.java:53)
+2026-12-30T16:53:08.5310377Z 	at org.gradle.internal.execution.steps.SkipUpToDateStep.execute(SkipUpToDateStep.java:35)
+2026-12-30T16:53:08.5311981Z 	at org.gradle.internal.execution.steps.legacy.MarkSnapshottingInputsFinishedStep.execute(MarkSnapshottingInputsFinishedStep.java:37)
+2026-12-30T16:53:08.5314053Z 	at org.gradle.internal.execution.steps.legacy.MarkSnapshottingInputsFinishedStep.execute(MarkSnapshottingInputsFinishedStep.java:27)
+2026-12-30T16:53:08.5316026Z 	at org.gradle.internal.execution.steps.ResolveIncrementalCachingStateStep.executeDelegate(ResolveIncrementalCachingStateStep.java:49)
+2026-12-30T16:53:08.5318231Z 	at org.gradle.internal.execution.steps.ResolveIncrementalCachingStateStep.executeDelegate(ResolveIncrementalCachingStateStep.java:27)
+2026-12-30T16:53:08.5320056Z 	at org.gradle.internal.execution.steps.AbstractResolveCachingStateStep.execute(AbstractResolveCachingStateStep.java:71)
+2026-12-30T16:53:08.5321748Z 	at org.gradle.internal.execution.steps.AbstractResolveCachingStateStep.execute(AbstractResolveCachingStateStep.java:39)
+2026-12-30T16:53:08.5323289Z 	at org.gradle.internal.execution.steps.ResolveChangesStep.executeMutable(ResolveChangesStep.java:63)
+2026-12-30T16:53:08.5324831Z 	at org.gradle.internal.execution.steps.ResolveChangesStep.executeMutable(ResolveChangesStep.java:34)
+2026-12-30T16:53:08.5326012Z 	at org.gradle.internal.execution.steps.MutableStep.execute(MutableStep.java:25)
+2026-12-30T16:53:08.5327080Z 	at org.gradle.internal.execution.steps.ValidateStep.execute(ValidateStep.java:64)
+2026-12-30T16:53:08.5328159Z 	at org.gradle.internal.execution.steps.ValidateStep.execute(ValidateStep.java:42)
+2026-12-30T16:53:08.5329685Z 	at org.gradle.internal.execution.steps.AbstractCaptureStateBeforeExecutionStep.execute(AbstractCaptureStateBeforeExecutionStep.java:77)
+2026-12-30T16:53:08.5331668Z 	at org.gradle.internal.execution.steps.AbstractCaptureStateBeforeExecutionStep.execute(AbstractCaptureStateBeforeExecutionStep.java:46)
+2026-12-30T16:53:08.5333740Z 	at org.gradle.internal.execution.steps.AbstractSkipEmptyWorkStep.executeWithNonEmptySources(AbstractSkipEmptyWorkStep.java:133)
+2026-12-30T16:53:08.5335482Z 	at org.gradle.internal.execution.steps.AbstractSkipEmptyWorkStep.execute(AbstractSkipEmptyWorkStep.java:59)
+2026-12-30T16:53:08.5336986Z 	at org.gradle.internal.execution.steps.AbstractSkipEmptyWorkStep.execute(AbstractSkipEmptyWorkStep.java:36)
+2026-12-30T16:53:08.5338726Z 	at org.gradle.internal.execution.steps.legacy.MarkSnapshottingInputsStartedStep.execute(MarkSnapshottingInputsStartedStep.java:38)
+2026-12-30T16:53:08.5340509Z 	at org.gradle.internal.execution.steps.LoadPreviousExecutionStateStep.execute(LoadPreviousExecutionStateStep.java:36)
+2026-12-30T16:53:08.5342194Z 	at org.gradle.internal.execution.steps.LoadPreviousExecutionStateStep.execute(LoadPreviousExecutionStateStep.java:23)
+2026-12-30T16:53:08.5343916Z 	at org.gradle.internal.execution.steps.HandleStaleOutputsStep.executeMutable(HandleStaleOutputsStep.java:77)
+2026-12-30T16:53:08.5345447Z 	at org.gradle.internal.execution.steps.HandleStaleOutputsStep.executeMutable(HandleStaleOutputsStep.java:43)
+2026-12-30T16:53:08.5347051Z 	at org.gradle.internal.execution.steps.MutableStep.execute(MutableStep.java:25)
+2026-12-30T16:53:08.5348406Z 	at org.gradle.internal.execution.steps.AssignMutableWorkspaceStep.lambda$execute$0(AssignMutableWorkspaceStep.java:35)
+2026-12-30T16:53:08.5349842Z 	at org.gradle.api.internal.tasks.execution.TaskExecution$4.withWorkspace(TaskExecution.java:305)
+2026-12-30T16:53:08.5351199Z 	at org.gradle.internal.execution.steps.AssignMutableWorkspaceStep.execute(AssignMutableWorkspaceStep.java:31)
+2026-12-30T16:53:08.5352743Z 	at org.gradle.internal.execution.steps.AssignMutableWorkspaceStep.execute(AssignMutableWorkspaceStep.java:22)
+2026-12-30T16:53:08.5354284Z 	at org.gradle.internal.execution.steps.ChoosePipelineStep.execute(ChoosePipelineStep.java:40)
+2026-12-30T16:53:08.5355536Z 	at org.gradle.internal.execution.steps.ChoosePipelineStep.execute(ChoosePipelineStep.java:23)
+2026-12-30T16:53:08.5357128Z 	at org.gradle.internal.execution.steps.ExecuteWorkBuildOperationFiringStep.lambda$execute$2(ExecuteWorkBuildOperationFiringStep.java:67)
+2026-12-30T16:53:08.5359040Z 	at org.gradle.internal.execution.steps.ExecuteWorkBuildOperationFiringStep.execute(ExecuteWorkBuildOperationFiringStep.java:67)
+2026-12-30T16:53:08.5360911Z 	at org.gradle.internal.execution.steps.ExecuteWorkBuildOperationFiringStep.execute(ExecuteWorkBuildOperationFiringStep.java:39)
+2026-12-30T16:53:08.5362451Z 	at org.gradle.internal.execution.steps.IdentityCacheStep.execute(IdentityCacheStep.java:46)
+2026-12-30T16:53:08.5364017Z 	at org.gradle.internal.execution.steps.IdentityCacheStep.execute(IdentityCacheStep.java:34)
+2026-12-30T16:53:08.5365085Z 	at org.gradle.internal.execution.steps.IdentifyStep.execute(IdentifyStep.java:44)
+2026-12-30T16:53:08.5366151Z 	at org.gradle.internal.execution.steps.IdentifyStep.execute(IdentifyStep.java:31)
+2026-12-30T16:53:08.5367379Z 	at org.gradle.internal.execution.impl.DefaultExecutionEngine$1.execute(DefaultExecutionEngine.java:68)
+2026-12-30T16:53:08.5368932Z 	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.executeIfValid(ExecuteActionsTaskExecuter.java:132)
+2026-12-30T16:53:08.5369981Z 	... 30 more
+2026-12-30T16:53:08.5371188Z Caused by: com.android.ide.common.process.ProcessException: ninja: Entering directory `/home/runner/work/Emulator-ecosys/Emulator-ecosys/app/.cxx/RelWithDebInfo/m5ih6i54/arm64-v8a'
+2026-12-30T16:53:08.5372685Z [1/11] Building CXX object CMakeFiles/myengine.dir/gfx/ktx_loader.cpp.o
+2026-12-30T16:53:08.5373482Z [2/11] Building CXX object CMakeFiles/myengine.dir/core/engine_core.cpp.o
+2026-12-30T16:53:08.5374409Z [3/11] Building CXX object CMakeFiles/myengine.dir/core/myrom_vfs.cpp.o
+2026-12-30T16:53:08.5375171Z [4/11] Building CXX object CMakeFiles/myengine.dir/gfx/font_atlas.cpp.o
+2026-12-30T16:53:08.5375982Z [5/11] Building CXX object CMakeFiles/myengine.dir/script/luajit_bridge.cpp.o
+2026-12-30T16:53:08.5376789Z FAILED: CMakeFiles/myengine.dir/script/luajit_bridge.cpp.o 
+2026-12-30T16:53:08.5388310Z /usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++ --target=aarch64-none-linux-android26 --sysroot=/usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot -DCGLTF_IMPLEMENTATION=1 -DEGL_EGLEXT_PROTOTYPES=1 -DGL_GLEXT_PROTOTYPES=1 -DMA_ENABLE_AAUDIO=1 -DMA_ENABLE_OPENSL=1 -DMA_NO_ALSA=1 -DMA_NO_AUDIO4=1 -DMA_NO_COREAUDIO=1 -DMA_NO_DSOUND=1 -DMA_NO_GENERATION=1 -DMA_NO_JACK=1 -DMA_NO_OSS=1 -DMA_NO_PULSEAUDIO=1 -DMA_NO_SNDIO=1 -DMA_NO_WASAPI=1 -DMA_NO_WINMM=1 -DMYENGINE_USE_MMAP=0 -DSTB_IMAGE_IMPLEMENTATION=1 -Dmyengine_EXPORTS -I/home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp -I/home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp/third_party/cgltf -I/home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp/third_party/miniaudio -I/home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp/third_party/stb -I/home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp/third_party/lz4 -isystem /home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp/third_party/luajit/include -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -std=c++20 -O3 -fno-rtti -fno-exceptions -ffast-math -Wall -Wextra -Wno-unused-parameter -O2 -g -DNDEBUG -fPIC -std=c++20 -fno-rtti -fno-exceptions -O3 -ffast-math -ftree-vectorize -fvisibility=hidden -fvisibility-inlines-hidden -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -std=c++20 -MD -MT CMakeFiles/myengine.dir/script/luajit_bridge.cpp.o -MF CMakeFiles/myengine.dir/script/luajit_bridge.cpp.o.d -o CMakeFiles/myengine.dir/script/luajit_bridge.cpp.o -c /home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp/script/luajit_bridge.cpp
+2026-12-30T16:53:08.5400907Z /home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp/script/luajit_bridge.cpp:1002:28: error: use of undeclared identifier 'l_gfx_enable_shadows'
+2026-12-30T16:53:08.5402161Z  1002 |         {"enable_shadows", l_gfx_enable_shadows},
+2026-12-30T16:53:08.5402704Z       |                            ^
+2026-12-30T16:53:08.5403989Z /home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp/script/luajit_bridge.cpp:1003:30: error: use of undeclared identifier 'l_gfx_set_shadow_focus'
+2026-12-30T16:53:08.5405098Z  1003 |         {"set_shadow_focus", l_gfx_set_shadow_focus},
+2026-12-30T16:53:08.5405569Z       |                              ^
+2026-12-30T16:53:08.5406912Z /home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp/script/luajit_bridge.cpp:1004:33: error: use of undeclared identifier 'l_gfx_set_frustum_culling'
+2026-12-30T16:53:08.5408139Z  1004 |         {"set_frustum_culling", l_gfx_set_frustum_culling},
+2026-12-30T16:53:08.5408710Z       |                                 ^
+2026-12-30T16:53:08.5409875Z /home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp/script/luajit_bridge.cpp:1005:30: error: use of undeclared identifier 'l_gfx_load_model_parts'
+2026-12-30T16:53:08.5411135Z  1005 |         {"load_model_parts", l_gfx_load_model_parts},
+2026-12-30T16:53:08.5411686Z       |                              ^
+2026-12-30T16:53:08.5412998Z /home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp/script/luajit_bridge.cpp:1025:27: error: use of undeclared identifier 'l_audio_crossfade_bgm'; did you mean 'l_audio_resume_bgm'?
+2026-12-30T16:53:08.5414603Z  1025 |         {"crossfade_bgm", l_audio_crossfade_bgm},
+2026-12-30T16:53:08.5415177Z       |                           ^~~~~~~~~~~~~~~~~~~~~
+2026-12-30T16:53:08.5415705Z       |                           l_audio_resume_bgm
+2026-12-30T16:53:08.5416781Z /home/runner/work/Emulator-ecosys/Emulator-ecosys/app/src/main/cpp/script/luajit_bridge.cpp:402:5: note: 'l_audio_resume_bgm' declared here
+2026-12-30T16:53:08.5417884Z   402 | int l_audio_resume_bgm(lua_State* L) {
+2026-12-30T16:53:08.5418379Z       |     ^
+2026-12-30T16:53:08.5418734Z 5 errors generated.
+2026-12-30T16:53:08.5419283Z [6/11] Building CXX object CMakeFiles/myengine.dir/jni/jni_bridge.cpp.o
+2026-12-30T16:53:08.5420092Z [7/11] Building CXX object CMakeFiles/myengine.dir/gfx/gltf_loader.cpp.o
+2026-12-30T16:53:08.5420882Z [8/11] Building C object CMakeFiles/myengine.dir/third_party/lz4/lz4.c.o
+2026-12-30T16:53:08.5421687Z [9/11] Building CXX object CMakeFiles/myengine.dir/gfx/gl_renderer.cpp.o
+2026-12-30T16:53:08.5422501Z [10/11] Building CXX object CMakeFiles/myengine.dir/audio/audio_engine.cpp.o
+2026-12-30T16:53:08.5423192Z ninja: build stopped: subcommand failed.
+2026-12-30T16:53:08.5423525Z 
+2026-12-30T16:53:08.5423983Z C++ build system [build] failed while executing:
+2026-12-30T16:53:08.5424577Z     /usr/local/lib/android/sdk/cmake/3.22.1/bin/ninja \
+2026-12-30T16:53:08.5425076Z       -C \
+2026-12-30T16:53:08.5425758Z       /home/runner/work/Emulator-ecosys/Emulator-ecosys/app/.cxx/RelWithDebInfo/m5ih6i54/arm64-v8a \
+2026-12-30T16:53:08.5426552Z       myengine
+2026-12-30T16:53:08.5427007Z   from /home/runner/work/Emulator-ecosys/Emulator-ecosys/app
+2026-12-30T16:53:08.5428277Z 	at com.android.build.gradle.internal.cxx.process.ExecuteProcessKt.execute(ExecuteProcess.kt:271)
+2026-12-30T16:53:08.5429616Z 	at com.android.build.gradle.internal.cxx.process.ExecuteProcessKt$executeProcess$1.invoke(ExecuteProcess.kt:98)
+2026-12-30T16:53:08.5431060Z 	at com.android.build.gradle.internal.cxx.process.ExecuteProcessKt$executeProcess$1.invoke(ExecuteProcess.kt:96)
+2026-12-30T16:53:08.5432417Z 	at com.android.build.gradle.internal.cxx.timing.TimingEnvironmentKt.time(TimingEnvironment.kt:28)
+2026-12-30T16:53:08.5433971Z 	at com.android.build.gradle.internal.cxx.process.ExecuteProcessKt.executeProcess(ExecuteProcess.kt:96)
+2026-12-30T16:53:08.5435489Z 	at com.android.build.gradle.internal.cxx.process.ExecuteProcessKt.executeProcess$default(ExecuteProcess.kt:73)
+2026-12-30T16:53:08.5437055Z 	at com.android.build.gradle.internal.cxx.build.CxxRegularBuilder.executeProcessBatch(CxxRegularBuilder.kt:283)
+2026-12-30T16:53:08.5438467Z 	at com.android.build.gradle.internal.cxx.build.CxxRegularBuilder.build(CxxRegularBuilder.kt:107)
+2026-12-30T16:53:08.5439809Z 	at com.android.build.gradle.tasks.ExternalNativeBuildTask.doTaskAction(ExternalNativeBuildTask.kt:61)
+2026-12-30T16:53:08.5441301Z 	at com.android.build.gradle.internal.tasks.UnsafeOutputsTask$taskAction$$inlined$recordTaskAction$1.invoke(BaseTask.kt:71)
+2026-12-30T16:53:08.5442584Z 	at com.android.build.gradle.internal.tasks.Blocks.recordSpan(Blocks.java:51)
+2026-12-30T16:53:08.5444957Z 	at com.android.build.gradle.internal.tasks.UnsafeOutputsTask.taskAction(UnsafeOutputsTask.kt:72)
+2026-12-30T16:53:08.5446069Z 	at org.gradle.internal.reflect.JavaMethod.invoke(JavaMethod.java:125)
+2026-12-30T16:53:08.5446802Z 	... 122 more
+2026-12-30T16:53:08.5448454Z Caused by: com.android.ide.common.process.ProcessException: Error while executing process /usr/local/lib/android/sdk/cmake/3.22.1/bin/ninja with arguments {-C /home/runner/work/Emulator-ecosys/Emulator-ecosys/app/.cxx/RelWithDebInfo/m5ih6i54/arm64-v8a myengine}
+2026-12-30T16:53:08.5450807Z 	at com.android.build.gradle.internal.process.GradleProcessResult.buildProcessException(GradleProcessResult.java:73)
+2026-12-30T16:53:08.5452409Z 	at com.android.build.gradle.internal.process.GradleProcessResult.assertNormalExitValue(GradleProcessResult.java:48)
+2026-12-30T16:53:08.5454063Z 	at com.android.build.gradle.internal.cxx.process.ExecuteProcessKt.execute(ExecuteProcess.kt:258)
+2026-12-30T16:53:08.5454976Z 	... 134 more
+2026-12-30T16:53:08.5456123Z Caused by: org.gradle.process.ProcessExecutionException: Process 'command '/usr/local/lib/android/sdk/cmake/3.22.1/bin/ninja'' finished with non-zero exit value 1
+2026-12-30T16:53:08.5457823Z 	at org.gradle.process.internal.DefaultExecHandle$ExecResultImpl.assertNormalExitValue(DefaultExecHandle.java:454)
+2026-12-30T16:53:08.5459289Z 	at com.android.build.gradle.internal.process.GradleProcessResult.assertNormalExitValue(GradleProcessResult.java:46)
+2026-12-30T16:53:08.5460328Z 	... 135 more
+2026-12-30T16:53:08.5460548Z 
+2026-12-30T16:53:08.5460559Z 
+2026-12-30T16:53:08.5460727Z BUILD FAILED in 1m 44s
+2026-12-30T16:53:08.5777374Z Configuration cache entry stored.
+2026-12-30T16:53:09.0586478Z ##[error]Process completed with exit code 1.
