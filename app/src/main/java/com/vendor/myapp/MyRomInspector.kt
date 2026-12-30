@@ -301,19 +301,47 @@ object MyRomInspector {
         return runCatching {
             val obj = JSONObject(json)
             val labelsObj = obj.optJSONObject("labels")
-            val labels = mutableMapOf("A" to "A", "B" to "B", "X" to "X", "Y" to "Y")
+            val labels = mutableMapOf(
+                "A" to "A",
+                "B" to "B",
+                "X" to "X",
+                "Y" to "Y",
+                "START" to "START",
+                "SELECT" to "SELECT",
+            )
             if (labelsObj != null) {
-                for (k in listOf("A", "B", "X", "Y")) {
+                for (k in listOf("A", "B", "X", "Y", "START", "SELECT")) {
                     if (labelsObj.has(k)) labels[k] = labelsObj.getString(k)
                 }
             }
+
+            val slots = LinkedHashMap<String, ControlSlotLayout>()
+            val layoutObj = obj.optJSONObject("layout")
+            if (layoutObj != null) {
+                val keys = layoutObj.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val slot = layoutObj.optJSONObject(key) ?: continue
+                    val x = if (slot.has("x")) slot.optDouble("x").toFloat().coerceIn(0.03f, 0.97f) else null
+                    val y = if (slot.has("y")) slot.optDouble("y").toFloat().coerceIn(0.06f, 0.95f) else null
+                    val sz = when {
+                        slot.has("size") -> slot.optDouble("size").toFloat()
+                        slot.has("size_dp") -> slot.optDouble("size_dp").toFloat()
+                        else -> null
+                    }
+                    val lbl = if (slot.has("label")) slot.optString("label") else null
+                    val vis = slot.optBoolean("visible", true)
+                    slots[key] = ControlSlotLayout(x = x, y = y, sizeDp = sz, label = lbl, visible = vis)
+                }
+            }
+
             val customButtons = ArrayList<CustomHudButton>()
             val customArr = obj.optJSONArray("custom_buttons")
             if (customArr != null) {
                 for (i in 0 until customArr.length()) {
                     val b = customArr.optJSONObject(i) ?: continue
                     val id = b.optString("id", "BTN_$i")
-                    val label = b.optString("label", id.take(4))
+                    val label = b.optString("label", id)
                     val x = b.optDouble("x", 0.85).toFloat().coerceIn(0.05f, 0.95f)
                     val y = b.optDouble("y", 0.70).toFloat().coerceIn(0.10f, 0.92f)
                     val sizeDp = b.optDouble("size", 54.0).toFloat().coerceIn(48f, 92f)
@@ -322,16 +350,50 @@ object MyRomInspector {
                     customButtons.add(CustomHudButton(id, label, x, y, sizeDp, colorHex, mask))
                 }
             }
+
+            val leftSlot = slots["left_stick"]
+            val rightSlot = slots["right_stick"]
+            val showAnalog = if (obj.has("show_analog_stick")) {
+                obj.optBoolean("show_analog_stick", false)
+            } else {
+                leftSlot != null && leftSlot.visible
+            }
+            val showRight = if (obj.has("show_right_stick")) {
+                obj.optBoolean("show_right_stick", false)
+            } else {
+                rightSlot != null && rightSlot.visible
+            }
+
             VirtualControlsLayout(
                 showDpad = obj.optBoolean("show_dpad", true),
-                showAnalogStick = obj.optBoolean("show_analog_stick", false),
+                showAnalogStick = showAnalog,
+                showRightStick = showRight,
+                rightStickMode = obj.optString("right_stick_mode", "analog").lowercase(),
+                rightStickX = if (obj.has("right_stick_x")) obj.optDouble("right_stick_x").toFloat().coerceIn(0.05f, 0.95f) else rightSlot?.x,
+                rightStickY = if (obj.has("right_stick_y")) obj.optDouble("right_stick_y").toFloat().coerceIn(0.08f, 0.94f) else rightSlot?.y,
+                rightStickSizeDp = obj.optDouble("right_stick_size", (rightSlot?.sizeDp ?: 112f).toDouble()).toFloat().coerceIn(72f, 180f),
                 showFaceButtons = obj.optBoolean("show_face_buttons", true),
                 showStartSelect = obj.optBoolean("show_start_select", true),
+                autoHideOnGamepad = obj.optBoolean("auto_hide_on_gamepad", false),
                 opacity = obj.optDouble("opacity", 0.78).toFloat().coerceIn(0.25f, 1.0f),
                 buttonLabels = labels,
+                layoutSlots = slots,
                 customButtons = customButtons,
             )
         }.getOrDefault(VirtualControlsLayout())
+    }
+
+    fun parseOverlayConfig(json: String): OverlayHudConfig {
+        if (json.isBlank()) return OverlayHudConfig()
+        return runCatching {
+            val obj = JSONObject(json)
+            val corner = obj.optString("stats_corner", "top_left").lowercase()
+            OverlayHudConfig(
+                showStats = obj.optBoolean("show_stats", true),
+                statsCorner = if (corner in setOf("top_left", "top_right", "hidden")) corner else "top_left",
+                safeAreaPadding = obj.optBoolean("safe_area_padding", true),
+            )
+        }.getOrDefault(OverlayHudConfig())
     }
 
     private fun detectAssetType(rel: String): Int = when (rel.substringAfterLast('.', "").lowercase()) {

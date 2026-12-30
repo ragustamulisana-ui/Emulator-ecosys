@@ -29,6 +29,7 @@ public:
     // BGM streaming from offset inside .myrom (uncompressed) or Dev Mode file path
     bool PlayBgm(const std::string& rel_path, bool loop = true, float volume = 0.8f);
     void StopBgm();
+    void PauseBgm(bool paused);
     void SetBgmVolume(float volume);
 
     // SFX cache

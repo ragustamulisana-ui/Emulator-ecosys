@@ -26,6 +26,10 @@
     <string name="cd_reload_script">Reload Lua main script</string>
     <string name="cd_exit_runtime">Exit player runtime</string>
     <string name="cd_dev_error_log">Lua error console</string>
+    <string name="cd_engine_console">Toggle live engine console log</string>
+    <string name="action_clear_logs">Clear</string>
+    <string name="action_copy_logs">Copy</string>
+    <string name="toast_logs_copied">Console log disalin</string>
     <string name="cd_dpad_up">D-Pad Up</string>
     <string name="cd_dpad_down">D-Pad Down</string>
     <string name="cd_dpad_left">D-Pad Left</string>

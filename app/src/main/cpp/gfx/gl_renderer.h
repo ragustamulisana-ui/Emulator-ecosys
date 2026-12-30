@@ -24,6 +24,8 @@ struct GpuMesh {
     GLuint   instance_vbo = 0;
     uint32_t max_instances = 0;
     uint32_t active_instances = 0;
+    bool     double_sided = false;
+    float    alpha_cutout = 0.0f;
     // Per-instance stride: 16 floats (mat4 model) + 4 floats (RGBA tint) = 20 floats = 80 bytes
     static constexpr uint32_t kInstanceFloats = 20;
 };
@@ -89,9 +91,12 @@ public:
     uint32_t LoadMeshFromGltf(const uint8_t* bytes, size_t size, std::string* out_err);
     uint32_t CreateInstancedMesh(const uint8_t* gltf_bytes, size_t gltf_size, uint32_t max_instances, std::string* out_err);
     bool     UpdateInstanceBuffer(uint32_t mesh_id, const float* instance_data, uint32_t float_count, uint32_t instance_count);
+    void     SetMeshMaterial(uint32_t mesh_id, bool double_sided, float alpha_cutout);
     void     DrawInstanced(uint32_t mesh_id, uint32_t tex_id, uint32_t shader_id = 0, uint32_t override_count = 0);
     void     DrawMeshSingle(uint32_t mesh_id, const float model_mat4[16], uint32_t tex_id, uint32_t shader_id,
                             float r, float g, float b, float a);
+    void     DrawBillboard(uint32_t tex_id, float wx, float wy, float wz, float w, float h,
+                           float r, float g, float b, float a);
     void     DestroyMesh(uint32_t mesh_id);
 
     // --- Built-in Font Atlas & HUD Text Rendering (uses Sprite Batcher!) ---
@@ -100,6 +105,9 @@ public:
                       float r, float g, float b, float a);
     float    MeasureTextWidth(uint32_t font_id, const std::string& text, float scale) const;
     void     SetFog(float r, float g, float b, float start_dist, float end_dist);
+    void     SetLightDir(float x, float y, float z);
+    void     SetSkyGradient(float tr, float tg, float tb, float hr, float hg, float hb, float br, float bg, float bb);
+    void     ClearSkyGradient();
 
     // --- Custom ROM Shaders & Uniform Setters ---
     uint32_t CreateShader(const char* vert_src, const char* frag_src, std::string* out_err);
@@ -128,6 +136,8 @@ private:
     GLuint CompileProgram(const char* vert, const char* frag, std::string* out_err);
     void InitSpriteBatcher();
     void InitDefaultResources();
+    void InitBuiltinFallbackFont();
+    void DrawSkyPass();
 
     uint32_t surface_w_ = 1280;
     uint32_t surface_h_ = 720;
@@ -138,6 +148,7 @@ private:
     bool  enable_cas_ = true;
     float cas_sharpness_ = 0.5f;
     float glow_strength_ = 0.85f;
+    bool  in_light_pass_ = false;
 
     FrameTarget main_fbo_;
     FrameTarget light_fbo_;  // 1/4 internal resolution
@@ -145,10 +156,14 @@ private:
     GLuint white_tex_ = 0;
     GLuint lut_tex_ = 0;
     GLuint screen_vao_ = 0;
+    GLuint billboard_vao_ = 0;
+    GLuint billboard_vbo_ = 0;
 
     GLuint sprite_prog_ = 0;
     GLuint instanced_prog_ = 0;
     GLuint screen_prog_ = 0;
+    GLuint sky_prog_ = 0;
+    GLuint billboard_prog_ = 0;
 
     // Sprite Batcher buffers (up to 2048 quads per flush)
     static constexpr uint32_t kMaxBatchQuads = 2048;
@@ -160,8 +175,13 @@ private:
 
     float view_proj_2d_[16]{};
     float view_proj_3d_[16]{};
+    float light_dir_[3]{0.35f, 0.85f, 0.42f};
     float fog_color_[3]{0.05f, 0.08f, 0.12f};
     float fog_range_[2]{0.0f, 0.0f};  // disabled when end <= start
+    bool  sky_enabled_ = false;
+    float sky_top_[3]{0.16f, 0.45f, 0.82f};
+    float sky_horizon_[3]{0.62f, 0.82f, 0.96f};
+    float sky_bottom_[3]{0.20f, 0.28f, 0.22f};
 
     uint32_t next_handle_ = 1;
     std::unordered_map<uint32_t, GLuint> textures_;

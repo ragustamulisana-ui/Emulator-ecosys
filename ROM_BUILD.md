@@ -38,8 +38,14 @@ my_game/
   "controls": {
     "show_dpad": false,
     "show_analog_stick": true,
+    "show_right_stick": true,
+    "right_stick_mode": "trackpad",
+    "right_stick_x": 0.72,
+    "right_stick_y": 0.72,
+    "right_stick_size": 116,
     "show_face_buttons": true,
     "show_start_select": true,
+    "auto_hide_on_gamepad": true,
     "opacity": 0.80,
     "labels": {
       "A": "JUMP",
@@ -47,10 +53,20 @@ my_game/
       "X": "GLOW",
       "Y": "SAVE"
     },
+    "layout": {
+      "left_stick": { "x": 0.14, "y": 0.76, "size": 124, "visible": true },
+      "A": { "x": 0.86, "y": 0.82, "size": 58, "label": "JUMP", "visible": true },
+      "START": { "x": 0.56, "y": 0.90, "size": 76, "visible": true }
+    },
     "custom_buttons": [
       { "id": "FIRE", "label": "FIRE", "x": 0.84, "y": 0.56, "size": 58, "color": "#F43F5E", "mask": 256 },
       { "id": "SKILL", "label": "ULT", "x": 0.72, "y": 0.72, "size": 52, "color": "#38BDF8", "mask": 512 }
     ]
+  },
+  "overlay": {
+    "show_stats": true,
+    "stats_corner": "top_left",
+    "safe_area_padding": true
   }
 }
 ```
@@ -161,6 +177,9 @@ if __name__ == "__main__":
 - `on_update(dt)` — update logika & buffer instance setiap frame.
 - `on_draw()` — **Pass 1** (Main FBO resolusi internal).
 - `on_draw_glow()` — **Pass 2** (Light FBO 1/4 resolusi, additive blending).
+- `on_pause()` / `on_resume()` — dipanggil saat aplikasi masuk background / kembali aktif.
+- `on_resize(w, h)` — dipanggil saat ukuran surface layar berubah.
+- `on_key(keycode, down)` — event tombol fisik Android (`keycode` integer, `down` boolean).
 
 ### Modul Built-in (Signature Persis Sesuai C++ Binding)
 
@@ -171,14 +190,18 @@ if __name__ == "__main__":
   2. `gfx.set_view_proj_3d(view_mat4, proj_mat4)` — 2 tabel Lua isi **16 float** masing-masing (engine otomatis mengalikan `proj * view`).
   3. `gfx.set_view_proj_3d(cx, cy, cz, tx, ty, tz, fov_deg [, near, far, aspect])` — kamera *lookAt + perspective* langsung dari angka (`near` default `0.1`, `far` default `250.0`, `aspect` default `internal_w / internal_h`).
 - **`gfx.load_texture(path [, linear=true]) -> tex_id | (nil, err)`**
-  - Mendukung `.ktx` (ETC2 / ASTC LDR) maupun `.png` / `.jpg` (`stb_image.h`).
+  - Mendukung `.ktx` (ETC2 RGB8 `0x9274` / RGBA8 `0x9278` + mipmap, auto-detect magic byte) maupun `.png` / `.jpg` (`stb_image.h`).
+- **`gfx.destroy_texture(tex_id)`** — membebaskan tekstur GPU dari VRAM.
 - **`gfx.draw_sprite(tex_id, x, y, w, h [, r=1, g=1, b=1, a=1])`**
-  - Koordinat layar dalam resolusi internal `rom.json` (default `960x540`, origin kiri-atas). `tex_id = 0` menggambar quad putih solid dengan warna tint `r,g,b,a`.
+  - Koordinat layar dalam resolusi internal `rom.json` (default `960x540`, origin kiri-atas). `tex_id = 0` menggambar quad putih solid. Render 2D otomatis menonaktifkan depth test & face culling sehingga tampil bersih di atas adegan 3D.
 - **`gfx.load_font(ttf_path [, pixel_height=24.0]) -> font_id | (nil, err)`**
-  - **Wajib dipanggil dulu** sebelum `draw_text` (`font_id = 0` **tidak** merender teks / tidak ada font built-in default).
+  - Memuat font `.ttf` ke atlas bitmap. Jika `font_id = 0` dipakai pada `draw_text` / `measure_text`, engine otomatis memakai **font ASCII 5x7 built-in fallback**.
 - **`gfx.draw_text(font_id, text, x, y [, scale=1, r=1, g=1, b=1, a=1])`**
 - **`gfx.measure_text(font_id, text [, scale=1]) -> width_px`**
 - **`gfx.create_instanced_mesh(glb_path [, max_instances=1024]) -> mesh_id | (nil, err)`**
+  - Otomatis membaca vertex attribute `POSITION`, `NORMAL`, `TEXCOORD_0`, dan **`COLOR_0`** (`vec3`/`vec4`, fallback putih jika tidak ada).
+- **`gfx.destroy_mesh(mesh_id)`** — membebaskan VAO/VBO/EBO GPU.
+- **`gfx.set_mesh_material(mesh_id, double_sided [, alpha_cutout=0.0])`** — atur backface culling & alpha test (`discard` bila `alpha < alpha_cutout`, cocok untuk daun/rumput).
 - **`gfx.update_instance_buffer(mesh_id, ptr_or_table, instance_count [, float_count]) -> boolean`**
   - Perhatikan urutan argumen: **`instance_count` di argumen ke-3**, `float_count` opsional di argumen ke-4 (default `instance_count * 20`).
   - Layout per instance = **20 float (80 byte)**: `16 float` matriks `mat4 model` (*column-major*) + `4 float` tint `RGBA`.
@@ -186,8 +209,12 @@ if __name__ == "__main__":
   - Jika `count = 0`, memakai `instance_count` terakhir dari `update_instance_buffer`.
 - **`gfx.draw_mesh(mesh_id, model_mat4 [, tex_id=0, shader_id=0, r=1, g=1, b=1, a=1])`**
   - Menggambar 1 mesh menggunakan matriks `model_mat4` (tabel 16 float *column-major*, indeks `1..16`).
+- **`gfx.draw_billboard(tex_id, wx, wy, wz, w, h [, r=1, g=1, b=1, a=1])`**
+  - Menggambar quad 3D yang selalu menghadap kamera (partikel, nama NPC, penanda quest).
 - **`gfx.set_fog(r, g, b, start_dist, end_dist)`**
   - Fog linear (nonaktif bila `end_dist <= start_dist`).
+- **`gfx.set_light_dir(x, y, z)`** — mengatur arah matahari global (`uLightDir`, otomatis dinormalisasi).
+- **`gfx.set_sky_gradient(top_r, top_g, top_b, horizon_r, horizon_g, horizon_b [, bot_r, bot_g, bot_b])`** & **`gfx.clear_sky_gradient()`** — menggambar latar langit gradien 3-warna sebelum objek 3D.
 - **`gfx.create_shader(vs_src, fs_src) -> shader_id | (nil, err)`**
 - **`gfx.set_uniform_1f(shader_id, name, value)`**
 - **`gfx.set_uniform_4f(shader_id, name, x, y, z, w)`**
@@ -203,6 +230,7 @@ Vertex attribute yang di-bind VAO engine (`draw_instanced` maupun `draw_mesh`):
 layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec2 aUv;
+layout(location = 8) in vec4 aColor;  // COLOR_0 vertex color (default 1,1,1,1)
 
 // Per-instance (divisor = 1, stride = 20 float / 80 byte)
 layout(location = 3) in vec4 iRow0;   // kolom 0 dari mat4 model
@@ -214,8 +242,9 @@ layout(location = 7) in vec4 iColor;  // RGBA tint
 ```
 Uniform bawaan yang **otomatis di-bind engine** saat `draw_instanced` / `draw_mesh` (bila dideklarasikan di shader):
 - `uniform mat4 uViewProj;` (dari `gfx.set_view_proj_3d`)
-- `uniform vec3 uLightDir;` (arah matahari default `(0.35, 0.85, 0.42)`)
+- `uniform vec3 uLightDir;` (dari `gfx.set_light_dir`, default `(0.35, 0.85, 0.42)`)
 - `uniform vec3 uFogColor;` & `uniform vec2 uFogRange;` (dari `gfx.set_fog`)
+- `uniform float uAlphaCutout;` (dari `gfx.set_mesh_material`)
 - `uniform sampler2D uTex;` (texture unit `0`)
 
 #### 2. `phys` — Helper Kolisi Cepat (2D/3D)
@@ -223,14 +252,27 @@ Uniform bawaan yang **otomatis di-bind engine** saat `draw_instanced` / `draw_me
 - `phys.sphere_overlap(x1, y1, z1, r1, x2, y2, z2, r2) -> bool`
 - `phys.ray_aabb(ox, oy, oz, dx, dy, dz, minx, miny, minz, maxx, maxy, maxz) -> hit [, dist]`
 
-#### 3. `input`, `audio`, `sys`, `net`
+#### 3. `input`, `vfs`, `audio`, `sys`, `net`
 - **`input`**:
   - `input.is_button_down(mask) -> bool` (`A=1, B=2, X=4, Y=8, UP=16, DOWN=32, LEFT=64, RIGHT=128, L1=256, R1=512, START=1024, SELECT=2048`)
+  - `input.is_button_pressed(mask) -> bool` (*just pressed* pada frame ini)
+  - `input.is_button_released(mask) -> bool` (*just released* pada frame ini)
   - `input.get_left_stick() -> lx, ly` (`-1.0 .. 1.0`)
-  - `input.get_touch(idx) -> down [, x, y]` (`idx = 0..9`)
+  - `input.get_right_stick() -> rx, ry` (`-1.0 .. 1.0`, dari virtual right stick/trackpad atau stik kanan hardware)
+  - `input.get_touch_count() -> integer` (jumlah sentuhan aktif di area layar bebas)
+  - `input.get_touch(idx) -> down [, x, y, id]` (`idx = 0..9`, **`x, y` ternormalisasi `0.0 .. 1.0`**, dikalikan `internal_w/h` untuk posisi piksel)
+  - `input.get_camera_drag() -> dx, dy` (delta geser 1 jari pada area layar bebas per frame, ternormalisasi `0.0 .. 1.0`)
+  - `input.get_pinch_zoom() -> dz` (delta jarak cubit 2 jari pada area layar bebas per frame, ternormalisasi)
+- **`vfs`**:
+  - `vfs.exists(path) -> bool`
+  - `vfs.read_text(path) -> string | (nil, err)`
+  - `vfs.read_bytes(path) -> binary_string | (nil, err)`
 - **`audio`**:
   - `audio.play_bgm(path [, loop=true, vol=0.8]) -> bool`
   - `audio.stop_bgm()`
+  - `audio.pause_bgm()`
+  - `audio.resume_bgm()`
+  - `audio.set_bgm_volume(vol)` (`0.0 .. 1.0`)
   - `audio.load_sfx(path) -> sfx_id`
   - `audio.play_sfx(sfx_id [, vol=1.0])`
 - **`sys`**:
@@ -239,6 +281,7 @@ Uniform bawaan yang **otomatis di-bind engine** saat `draw_instanced` / `draw_me
   - `sys.vibrate([ms=30])`
   - `sys.get_fps() -> number`
   - `sys.get_memory_kb() -> integer`
+  - `print(...)` — mencetak pesan ke **Engine Console** di layar player (ikon Terminal di bar atas) serta Android Logcat.
 - **`net`**:
   - `net.http_get(url, callback) -> req_id` (`callback(status_code, body, err_or_nil)`)
   - `net.http_post(url, body, callback) -> req_id`

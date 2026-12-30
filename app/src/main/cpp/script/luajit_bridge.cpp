@@ -84,6 +84,7 @@ int l_gfx_load_texture(lua_State* L) {
     std::vector<uint8_t> bytes;
     std::string err;
     if (!vfs->ReadAsset(path, bytes, &err)) {
+        if (auto* self = GetBridge(L)) self->EmitLog(std::string("[gfx.load_texture] ") + path + ": " + err);
         lua_pushnil(L);
         lua_pushstring(L, err.c_str());
         return 2;
@@ -92,12 +93,19 @@ int l_gfx_load_texture(lua_State* L) {
     const bool is_ktx = (p.size() >= 4 && p.compare(p.size() - 4, 4, ".ktx") == 0);
     uint32_t tex = r->LoadTextureFromMemory(bytes.data(), bytes.size(), is_ktx, linear, &err);
     if (!tex) {
+        if (auto* self = GetBridge(L)) self->EmitLog(std::string("[gfx.load_texture] ") + path + ": " + err);
         lua_pushnil(L);
         lua_pushstring(L, err.c_str());
         return 2;
     }
     lua_pushinteger(L, static_cast<lua_Integer>(tex));
     return 1;
+}
+
+int l_gfx_destroy_texture(lua_State* L) {
+    auto* r = GetRegPtr<GlRenderer>(L, "MYENGINE_RENDERER_PTR");
+    r->DestroyTexture(static_cast<uint32_t>(luaL_checkinteger(L, 1)));
+    return 0;
 }
 
 int l_gfx_draw_sprite(lua_State* L) {
@@ -124,18 +132,35 @@ int l_gfx_create_instanced_mesh(lua_State* L) {
     std::vector<uint8_t> bytes;
     std::string err;
     if (!vfs->ReadAsset(glb_path, bytes, &err)) {
+        if (auto* self = GetBridge(L)) self->EmitLog(std::string("[gfx.create_instanced_mesh] ") + glb_path + ": " + err);
         lua_pushnil(L);
         lua_pushstring(L, err.c_str());
         return 2;
     }
     uint32_t mesh_id = r->CreateInstancedMesh(bytes.data(), bytes.size(), max_instances, &err);
     if (!mesh_id) {
+        if (auto* self = GetBridge(L)) self->EmitLog(std::string("[gfx.create_instanced_mesh] ") + glb_path + ": " + err);
         lua_pushnil(L);
         lua_pushstring(L, err.c_str());
         return 2;
     }
     lua_pushinteger(L, static_cast<lua_Integer>(mesh_id));
     return 1;
+}
+
+int l_gfx_destroy_mesh(lua_State* L) {
+    auto* r = GetRegPtr<GlRenderer>(L, "MYENGINE_RENDERER_PTR");
+    r->DestroyMesh(static_cast<uint32_t>(luaL_checkinteger(L, 1)));
+    return 0;
+}
+
+int l_gfx_set_mesh_material(lua_State* L) {
+    auto* r = GetRegPtr<GlRenderer>(L, "MYENGINE_RENDERER_PTR");
+    const uint32_t mesh_id = static_cast<uint32_t>(luaL_checkinteger(L, 1));
+    const bool double_sided = lua_toboolean(L, 2) != 0;
+    const float alpha_cutout = static_cast<float>(luaL_optnumber(L, 3, 0.0));
+    r->SetMeshMaterial(mesh_id, double_sided, alpha_cutout);
+    return 0;
 }
 
 // Accepts either a LuaJIT FFI lightuserdata/cdata float pointer OR a Lua table of floats
@@ -173,6 +198,22 @@ int l_gfx_draw_instanced(lua_State* L) {
     return 0;
 }
 
+int l_gfx_draw_billboard(lua_State* L) {
+    auto* r = GetRegPtr<GlRenderer>(L, "MYENGINE_RENDERER_PTR");
+    const uint32_t tex_id = static_cast<uint32_t>(luaL_optinteger(L, 1, 0));
+    const float wx = static_cast<float>(luaL_checknumber(L, 2));
+    const float wy = static_cast<float>(luaL_checknumber(L, 3));
+    const float wz = static_cast<float>(luaL_checknumber(L, 4));
+    const float w = static_cast<float>(luaL_checknumber(L, 5));
+    const float h = static_cast<float>(luaL_checknumber(L, 6));
+    const float cr = static_cast<float>(luaL_optnumber(L, 7, 1.0));
+    const float cg = static_cast<float>(luaL_optnumber(L, 8, 1.0));
+    const float cb = static_cast<float>(luaL_optnumber(L, 9, 1.0));
+    const float ca = static_cast<float>(luaL_optnumber(L, 10, 1.0));
+    r->DrawBillboard(tex_id, wx, wy, wz, w, h, cr, cg, cb, ca);
+    return 0;
+}
+
 int l_gfx_create_shader(lua_State* L) {
     auto* r = GetRegPtr<GlRenderer>(L, "MYENGINE_RENDERER_PTR");
     const char* vs = luaL_checkstring(L, 1);
@@ -180,6 +221,7 @@ int l_gfx_create_shader(lua_State* L) {
     std::string err;
     uint32_t id = r->CreateShader(vs, fs, &err);
     if (!id) {
+        if (auto* self = GetBridge(L)) self->EmitLog(std::string("[gfx.create_shader] ") + err);
         lua_pushnil(L);
         lua_pushstring(L, err.c_str());
         return 2;
@@ -351,6 +393,21 @@ int l_audio_stop_bgm(lua_State* L) {
     return 0;
 }
 
+int l_audio_pause_bgm(lua_State* L) {
+    GetRegPtr<AudioEngine>(L, "MYENGINE_AUDIO_PTR")->PauseBgm(true);
+    return 0;
+}
+
+int l_audio_resume_bgm(lua_State* L) {
+    GetRegPtr<AudioEngine>(L, "MYENGINE_AUDIO_PTR")->PauseBgm(false);
+    return 0;
+}
+
+int l_audio_set_bgm_volume(lua_State* L) {
+    GetRegPtr<AudioEngine>(L, "MYENGINE_AUDIO_PTR")->SetBgmVolume(static_cast<float>(luaL_checknumber(L, 1)));
+    return 0;
+}
+
 int l_audio_load_sfx(lua_State* L) {
     auto* a = GetRegPtr<AudioEngine>(L, "MYENGINE_AUDIO_PTR");
     lua_pushinteger(L, static_cast<lua_Integer>(a->LoadSfx(luaL_checkstring(L, 1))));
@@ -363,7 +420,42 @@ int l_audio_play_sfx(lua_State* L) {
     return 0;
 }
 
-// ======================== gfx font / single mesh / fog ========================
+// ======================== vfs.* ========================
+int l_vfs_exists(lua_State* L) {
+    auto* vfs = GetRegPtr<MyRomVfs>(L, "MYENGINE_VFS_PTR");
+    const char* path = luaL_checkstring(L, 1);
+    lua_pushboolean(L, vfs && vfs->Exists(path));
+    return 1;
+}
+
+int l_vfs_read_text(lua_State* L) {
+    auto* vfs = GetRegPtr<MyRomVfs>(L, "MYENGINE_VFS_PTR");
+    const char* path = luaL_checkstring(L, 1);
+    std::string text, err;
+    if (!vfs || !vfs->ReadText(path, text, &err)) {
+        lua_pushnil(L);
+        lua_pushstring(L, err.empty() ? "vfs read_text failed" : err.c_str());
+        return 2;
+    }
+    lua_pushlstring(L, text.data(), text.size());
+    return 1;
+}
+
+int l_vfs_read_bytes(lua_State* L) {
+    auto* vfs = GetRegPtr<MyRomVfs>(L, "MYENGINE_VFS_PTR");
+    const char* path = luaL_checkstring(L, 1);
+    std::vector<uint8_t> bytes;
+    std::string err;
+    if (!vfs || !vfs->ReadAsset(path, bytes, &err)) {
+        lua_pushnil(L);
+        lua_pushstring(L, err.empty() ? "vfs read_bytes failed" : err.c_str());
+        return 2;
+    }
+    lua_pushlstring(L, reinterpret_cast<const char*>(bytes.data()), bytes.size());
+    return 1;
+}
+
+// ======================== gfx font / single mesh / fog / light / sky ========================
 int l_gfx_load_font(lua_State* L) {
     auto* vfs = GetRegPtr<MyRomVfs>(L, "MYENGINE_VFS_PTR");
     auto* r = GetRegPtr<GlRenderer>(L, "MYENGINE_RENDERER_PTR");
@@ -373,12 +465,14 @@ int l_gfx_load_font(lua_State* L) {
     std::vector<uint8_t> bytes;
     std::string err;
     if (!vfs->ReadAsset(path, bytes, &err)) {
+        if (auto* self = GetBridge(L)) self->EmitLog(std::string("[gfx.load_font] ") + path + ": " + err);
         lua_pushnil(L);
         lua_pushstring(L, err.c_str());
         return 2;
     }
     const uint32_t id = r->LoadFontFromMemory(bytes.data(), bytes.size(), px, &err);
     if (!id) {
+        if (auto* self = GetBridge(L)) self->EmitLog(std::string("[gfx.load_font] ") + path + ": " + err);
         lua_pushnil(L);
         lua_pushstring(L, err.c_str());
         return 2;
@@ -438,6 +532,52 @@ int l_gfx_set_fog(lua_State* L) {
               static_cast<float>(luaL_checknumber(L, 3)),
               static_cast<float>(luaL_checknumber(L, 4)),
               static_cast<float>(luaL_checknumber(L, 5)));
+    return 0;
+}
+
+int l_gfx_set_light_dir(lua_State* L) {
+    auto* r = GetRegPtr<GlRenderer>(L, "MYENGINE_RENDERER_PTR");
+    r->SetLightDir(static_cast<float>(luaL_checknumber(L, 1)),
+                   static_cast<float>(luaL_checknumber(L, 2)),
+                   static_cast<float>(luaL_checknumber(L, 3)));
+    return 0;
+}
+
+int l_gfx_set_sky_gradient(lua_State* L) {
+    auto* r = GetRegPtr<GlRenderer>(L, "MYENGINE_RENDERER_PTR");
+    const float tr = static_cast<float>(luaL_checknumber(L, 1));
+    const float tg = static_cast<float>(luaL_checknumber(L, 2));
+    const float tb = static_cast<float>(luaL_checknumber(L, 3));
+    const float hr = static_cast<float>(luaL_checknumber(L, 4));
+    const float hg = static_cast<float>(luaL_checknumber(L, 5));
+    const float hb = static_cast<float>(luaL_checknumber(L, 6));
+    const float br = static_cast<float>(luaL_optnumber(L, 7, hr * 0.45));
+    const float bg = static_cast<float>(luaL_optnumber(L, 8, hg * 0.45));
+    const float bb = static_cast<float>(luaL_optnumber(L, 9, hb * 0.45));
+    r->SetSkyGradient(tr, tg, tb, hr, hg, hb, br, bg, bb);
+    return 0;
+}
+
+int l_gfx_clear_sky_gradient(lua_State* L) {
+    GetRegPtr<GlRenderer>(L, "MYENGINE_RENDERER_PTR")->ClearSkyGradient();
+    return 0;
+}
+
+int l_lua_print(lua_State* L) {
+    auto* self = GetBridge(L);
+    const int n = lua_gettop(L);
+    std::string out;
+    for (int i = 1; i <= n; ++i) {
+        if (i > 1) out += '\t';
+        lua_getglobal(L, "tostring");
+        lua_pushvalue(L, i);
+        lua_call(L, 1, 1);
+        const char* s = lua_tostring(L, -1);
+        out += s ? s : "nil";
+        lua_pop(L, 1);
+    }
+    if (self) self->EmitLog("[Lua] " + out);
+    else LOGI("[Lua] %s", out.c_str());
     return 0;
 }
 
@@ -585,15 +725,22 @@ void LuaJitBridge::RegisterModules() {
     // 1. gfx
     static const luaL_Reg kGfxLib[] = {
         {"load_texture", l_gfx_load_texture},
+        {"destroy_texture", l_gfx_destroy_texture},
         {"load_font", l_gfx_load_font},
         {"draw_sprite", l_gfx_draw_sprite},
         {"draw_text", l_gfx_draw_text},
         {"measure_text", l_gfx_measure_text},
         {"create_instanced_mesh", l_gfx_create_instanced_mesh},
+        {"destroy_mesh", l_gfx_destroy_mesh},
+        {"set_mesh_material", l_gfx_set_mesh_material},
         {"update_instance_buffer", l_gfx_update_instance_buffer},
         {"draw_instanced", l_gfx_draw_instanced},
         {"draw_mesh", l_gfx_draw_mesh},
+        {"draw_billboard", l_gfx_draw_billboard},
         {"set_fog", l_gfx_set_fog},
+        {"set_light_dir", l_gfx_set_light_dir},
+        {"set_sky_gradient", l_gfx_set_sky_gradient},
+        {"clear_sky_gradient", l_gfx_clear_sky_gradient},
         {"create_shader", l_gfx_create_shader},
         {"set_uniform_1f", l_gfx_set_uniform_1f},
         {"set_uniform_4f", l_gfx_set_uniform_4f},
@@ -606,10 +753,17 @@ void LuaJitBridge::RegisterModules() {
     luaL_register(L_, "gfx", kGfxLib);
     lua_pop(L_, 1);
 
+    // Override print() to stream to on-screen Engine Console + Logcat
+    lua_pushcfunction(L_, l_lua_print);
+    lua_setglobal(L_, "print");
+
     // 2. audio
     static const luaL_Reg kAudioLib[] = {
         {"play_bgm", l_audio_play_bgm},
         {"stop_bgm", l_audio_stop_bgm},
+        {"pause_bgm", l_audio_pause_bgm},
+        {"resume_bgm", l_audio_resume_bgm},
+        {"set_bgm_volume", l_audio_set_bgm_volume},
         {"load_sfx", l_audio_load_sfx},
         {"play_sfx", l_audio_play_sfx},
         {nullptr, nullptr}
@@ -627,6 +781,16 @@ void LuaJitBridge::RegisterModules() {
     luaL_register(L_, "phys", kPhysLib);
     lua_pop(L_, 1);
 
+    // 2c. vfs (read ROM assets from Lua)
+    static const luaL_Reg kVfsLib[] = {
+        {"exists", l_vfs_exists},
+        {"read_text", l_vfs_read_text},
+        {"read_bytes", l_vfs_read_bytes},
+        {nullptr, nullptr}
+    };
+    luaL_register(L_, "vfs", kVfsLib);
+    lua_pop(L_, 1);
+
     // 3. input
     lua_newtable(L_);
     lua_pushcfunction(L_, [](lua_State* L) -> int {
@@ -638,11 +802,42 @@ void LuaJitBridge::RegisterModules() {
     lua_setfield(L_, -2, "is_button_down");
     lua_pushcfunction(L_, [](lua_State* L) -> int {
         auto* self = GetBridge(L);
+        const uint32_t mask = static_cast<uint32_t>(luaL_checkinteger(L, 1));
+        lua_pushboolean(L, ((self->input_.buttons & mask) != 0) && ((self->prev_buttons_ & mask) == 0));
+        return 1;
+    });
+    lua_setfield(L_, -2, "is_button_pressed");
+    lua_pushcfunction(L_, [](lua_State* L) -> int {
+        auto* self = GetBridge(L);
+        const uint32_t mask = static_cast<uint32_t>(luaL_checkinteger(L, 1));
+        lua_pushboolean(L, ((self->input_.buttons & mask) == 0) && ((self->prev_buttons_ & mask) != 0));
+        return 1;
+    });
+    lua_setfield(L_, -2, "is_button_released");
+    lua_pushcfunction(L_, [](lua_State* L) -> int {
+        auto* self = GetBridge(L);
         lua_pushnumber(L, self->input_.left_x);
         lua_pushnumber(L, self->input_.left_y);
         return 2;
     });
     lua_setfield(L_, -2, "get_left_stick");
+    lua_pushcfunction(L_, [](lua_State* L) -> int {
+        auto* self = GetBridge(L);
+        lua_pushnumber(L, self->input_.right_x);
+        lua_pushnumber(L, self->input_.right_y);
+        return 2;
+    });
+    lua_setfield(L_, -2, "get_right_stick");
+    lua_pushcfunction(L_, [](lua_State* L) -> int {
+        auto* self = GetBridge(L);
+        int count = 0;
+        for (const auto& t : self->input_.touches) {
+            if (t.down) ++count;
+        }
+        lua_pushinteger(L, count);
+        return 1;
+    });
+    lua_setfield(L_, -2, "get_touch_count");
     lua_pushcfunction(L_, [](lua_State* L) -> int {
         auto* self = GetBridge(L);
         const int idx = static_cast<int>(luaL_checkinteger(L, 1));
@@ -653,9 +848,23 @@ void LuaJitBridge::RegisterModules() {
         lua_pushboolean(L, true);
         lua_pushnumber(L, self->input_.touches[idx].x);
         lua_pushnumber(L, self->input_.touches[idx].y);
-        return 3;
+        lua_pushinteger(L, self->input_.touches[idx].id);
+        return 4;
     });
     lua_setfield(L_, -2, "get_touch");
+    lua_pushcfunction(L_, [](lua_State* L) -> int {
+        auto* self = GetBridge(L);
+        lua_pushnumber(L, self->input_.camera_drag_dx);
+        lua_pushnumber(L, self->input_.camera_drag_dy);
+        return 2;
+    });
+    lua_setfield(L_, -2, "get_camera_drag");
+    lua_pushcfunction(L_, [](lua_State* L) -> int {
+        auto* self = GetBridge(L);
+        lua_pushnumber(L, self->input_.pinch_zoom_dz);
+        return 1;
+    });
+    lua_setfield(L_, -2, "get_pinch_zoom");
     lua_setglobal(L_, "input");
 
     // 4. sys
@@ -807,6 +1016,56 @@ void LuaJitBridge::CallDrawGlow() {
     CallGlobalProtected("on_draw_glow", 0);
 }
 
+void LuaJitBridge::CallOnPause() {
+    CallGlobalProtected("on_pause", 0);
+}
+
+void LuaJitBridge::CallOnResume() {
+    CallGlobalProtected("on_resume", 0);
+}
+
+void LuaJitBridge::CallOnResize(uint32_t width, uint32_t height) {
+    if (!L_ || !last_error_.empty()) return;
+    lua_pushcfunction(L_, TracebackHandler);
+    const int errfunc = lua_gettop(L_);
+    lua_getglobal(L_, "on_resize");
+    if (!lua_isfunction(L_, -1)) {
+        lua_pop(L_, 2);
+        return;
+    }
+    lua_pushinteger(L_, static_cast<lua_Integer>(width));
+    lua_pushinteger(L_, static_cast<lua_Integer>(height));
+    if (lua_pcall(L_, 2, 0, errfunc) != 0) {
+        ReportError(std::string("Error in on_resize():\n") + lua_tostring(L_, -1));
+        lua_pop(L_, 2);
+        return;
+    }
+    lua_pop(L_, 1);
+}
+
+void LuaJitBridge::CallOnKey(int32_t keycode, bool down) {
+    if (!L_ || !last_error_.empty()) return;
+    lua_pushcfunction(L_, TracebackHandler);
+    const int errfunc = lua_gettop(L_);
+    lua_getglobal(L_, "on_key");
+    if (!lua_isfunction(L_, -1)) {
+        lua_pop(L_, 2);
+        return;
+    }
+    lua_pushinteger(L_, static_cast<lua_Integer>(keycode));
+    lua_pushboolean(L_, down ? 1 : 0);
+    if (lua_pcall(L_, 2, 0, errfunc) != 0) {
+        ReportError(std::string("Error in on_key():\n") + lua_tostring(L_, -1));
+        lua_pop(L_, 2);
+        return;
+    }
+    lua_pop(L_, 1);
+}
+
+void LuaJitBridge::AdvanceInputFrame() {
+    prev_buttons_ = input_.buttons;
+}
+
 void LuaJitBridge::EnqueueNetResponse(NetResponsePayload resp) {
     std::lock_guard<std::mutex> lock(net_mutex_);
     net_queue_.push_back(std::move(resp));
@@ -852,9 +1111,19 @@ void LuaJitBridge::SetTelemetry(float fps, uint32_t memory_kb) {
     memory_kb_ = memory_kb;
 }
 
+void LuaJitBridge::EmitLog(const std::string& line) {
+    LOGI("%s", line.c_str());
+    if (callbacks_.on_log) {
+        callbacks_.on_log(line);
+    }
+}
+
 void LuaJitBridge::ReportError(const std::string& msg) {
     last_error_ = msg;
     LOGE("[LuaJIT] %s", msg.c_str());
+    if (callbacks_.on_log) {
+        callbacks_.on_log("[ERROR] " + msg);
+    }
     if (callbacks_.on_lua_error) {
         callbacks_.on_lua_error(msg);
     }

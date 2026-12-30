@@ -48,6 +48,7 @@ precision highp float;
 layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec2 aUv;
+layout(location = 8) in vec4 aColor;
 
 layout(location = 3) in vec4 iRow0;
 layout(location = 4) in vec4 iRow1;
@@ -67,7 +68,7 @@ void main() {
     vec4 worldPos = model * vec4(aPos, 1.0);
     vNormal = mat3(model) * aNormal;
     vUv = aUv;
-    vColor = iColor;
+    vColor = iColor * aColor;
     vec4 clipPos = uViewProj * worldPos;
     vViewDist = clipPos.w;
     gl_Position = clipPos;
@@ -85,20 +86,94 @@ uniform sampler2D uTex;
 uniform vec3 uLightDir;
 uniform vec3 uFogColor;
 uniform vec2 uFogRange;   // (start, end); disabled when end <= start
+uniform float uAlphaCutout;
 
 out vec4 fragColor;
 
 void main() {
+    vec4 albedo = texture(uTex, vUv) * vColor;
+    if (uAlphaCutout > 0.0 && albedo.a < uAlphaCutout) {
+        discard;
+    }
     vec3 n = normalize(vNormal);
     float ndl = max(dot(n, normalize(uLightDir)), 0.0);
-    float lit = 0.28 + 0.72 * ndl;
-    vec4 albedo = texture(uTex, vUv) * vColor;
+    float lit = 0.30 + 0.70 * ndl;
     vec3 rgb = albedo.rgb * lit;
     if (uFogRange.y > uFogRange.x) {
         float f = clamp((vViewDist - uFogRange.x) / (uFogRange.y - uFogRange.x), 0.0, 1.0);
         rgb = mix(rgb, uFogColor, f);
     }
     fragColor = vec4(rgb, albedo.a);
+}
+)";
+
+// -----------------------------------------------------------------------------
+// Pass 1 Background: 3-Stop Sky Gradient (top, horizon, bottom)
+// -----------------------------------------------------------------------------
+inline constexpr const char* kSkyVert = R"(#version 300 es
+precision mediump float;
+out float vY;
+
+void main() {
+    vec2 pos = vec2((gl_VertexID == 1) ? 3.0 : -1.0,
+                    (gl_VertexID == 2) ? 3.0 : -1.0);
+    vY = pos.y * 0.5 + 0.5;
+    gl_Position = vec4(pos, 0.9999, 1.0);
+}
+)";
+
+inline constexpr const char* kSkyFrag = R"(#version 300 es
+precision mediump float;
+in float vY;
+
+uniform vec3 uSkyTop;
+uniform vec3 uSkyHorizon;
+uniform vec3 uSkyBottom;
+out vec4 fragColor;
+
+void main() {
+    vec3 col = (vY >= 0.45)
+        ? mix(uSkyHorizon, uSkyTop, clamp((vY - 0.45) / 0.55, 0.0, 1.0))
+        : mix(uSkyBottom, uSkyHorizon, clamp(vY / 0.45, 0.0, 1.0));
+    fragColor = vec4(col, 1.0);
+}
+)";
+
+// -----------------------------------------------------------------------------
+// 3D Camera-Facing Billboard Shader
+// -----------------------------------------------------------------------------
+inline constexpr const char* kBillboardVert = R"(#version 300 es
+precision highp float;
+layout(location = 0) in vec2 aCorner;
+layout(location = 1) in vec2 aUv;
+
+uniform mat4 uViewProj;
+uniform vec3 uCenter;
+uniform vec3 uCamRight;
+uniform vec3 uCamUp;
+uniform vec2 uSize;
+
+out vec2 vUv;
+
+void main() {
+    vUv = aUv;
+    vec3 worldPos = uCenter + uCamRight * (aCorner.x * uSize.x) + uCamUp * (aCorner.y * uSize.y);
+    gl_Position = uViewProj * vec4(worldPos, 1.0);
+}
+)";
+
+inline constexpr const char* kBillboardFrag = R"(#version 300 es
+precision mediump float;
+in vec2 vUv;
+
+uniform sampler2D uTex;
+uniform vec4 uColor;
+out vec4 fragColor;
+
+void main() {
+    vec4 tex = texture(uTex, vUv) * uColor;
+    if (tex.a < 0.01) discard;
+    fragColor = tex;
 }
 )";
 

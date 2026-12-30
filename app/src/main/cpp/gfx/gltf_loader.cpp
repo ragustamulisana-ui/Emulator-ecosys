@@ -42,12 +42,14 @@ void AppendPrimitive(
     const cgltf_accessor* pos_acc = nullptr;
     const cgltf_accessor* norm_acc = nullptr;
     const cgltf_accessor* uv_acc = nullptr;
+    const cgltf_accessor* col_acc = nullptr;
 
     for (cgltf_size i = 0; i < prim.attributes_count; ++i) {
         const auto& attr = prim.attributes[i];
         if (attr.type == cgltf_attribute_type_position) pos_acc = attr.data;
         else if (attr.type == cgltf_attribute_type_normal) norm_acc = attr.data;
         else if (attr.type == cgltf_attribute_type_texcoord && attr.index == 0) uv_acc = attr.data;
+        else if (attr.type == cgltf_attribute_type_color && attr.index == 0) col_acc = attr.data;
     }
     if (!pos_acc || pos_acc->count == 0) return;
 
@@ -81,6 +83,13 @@ void AppendPrimitive(
             float t[2]{0, 0};
             cgltf_accessor_read_float(uv_acc, v, t, 2);
             mv.u = t[0]; mv.v = t[1];
+        }
+
+        if (col_acc) {
+            float c[4]{1.0f, 1.0f, 1.0f, 1.0f};
+            const cgltf_size comps = (col_acc->type == cgltf_type_vec3) ? 3 : 4;
+            cgltf_accessor_read_float(col_acc, v, c, comps);
+            mv.r = c[0]; mv.g = c[1]; mv.b = c[2]; mv.a = c[3];
         }
         out_mesh.vertices.push_back(mv);
     }

@@ -5,6 +5,8 @@
 #include "gfx/shaders.h"
 
 #include <algorithm>
+#include <cmath>
+#include <cstddef>
 #include <cstring>
 
 #if __has_include("stb_image.h")
@@ -70,12 +72,15 @@ bool GlRenderer::Init(uint32_t surface_w, uint32_t surface_h, uint32_t internal_
     sprite_prog_ = CompileProgram(shaders::kSpriteVert, shaders::kSpriteFrag, &err);
     instanced_prog_ = CompileProgram(shaders::kInstancedVert, shaders::kInstancedFrag, &err);
     screen_prog_ = CompileProgram(shaders::kScreenVert, shaders::kScreenFrag, &err);
-    if (!sprite_prog_ || !instanced_prog_ || !screen_prog_) {
-        LOGE("Failed to compile built-in GLES 3.0 shaders");
+    sky_prog_ = CompileProgram(shaders::kSkyVert, shaders::kSkyFrag, &err);
+    billboard_prog_ = CompileProgram(shaders::kBillboardVert, shaders::kBillboardFrag, &err);
+    if (!sprite_prog_ || !instanced_prog_ || !screen_prog_ || !sky_prog_ || !billboard_prog_) {
+        LOGE("Failed to compile built-in GLES 3.0 shaders: %s", err.c_str());
         return false;
     }
 
     InitDefaultResources();
+    InitBuiltinFallbackFont();
     InitSpriteBatcher();
 
     // Pass 1: Main FBO (internal resolution)
@@ -130,14 +135,18 @@ void GlRenderer::Shutdown() {
     if (sprite_ebo_) glDeleteBuffers(1, &sprite_ebo_);
     if (sprite_vbo_) glDeleteBuffers(1, &sprite_vbo_);
     if (sprite_vao_) glDeleteVertexArrays(1, &sprite_vao_);
+    if (billboard_vbo_) glDeleteBuffers(1, &billboard_vbo_);
+    if (billboard_vao_) glDeleteVertexArrays(1, &billboard_vao_);
     if (screen_vao_) glDeleteVertexArrays(1, &screen_vao_);
     if (sprite_prog_) glDeleteProgram(sprite_prog_);
     if (instanced_prog_) glDeleteProgram(instanced_prog_);
     if (screen_prog_) glDeleteProgram(screen_prog_);
+    if (sky_prog_) glDeleteProgram(sky_prog_);
+    if (billboard_prog_) glDeleteProgram(billboard_prog_);
     if (white_tex_) glDeleteTextures(1, &white_tex_);
 
-    sprite_ebo_ = sprite_vbo_ = sprite_vao_ = screen_vao_ = 0;
-    sprite_prog_ = instanced_prog_ = screen_prog_ = 0;
+    sprite_ebo_ = sprite_vbo_ = sprite_vao_ = screen_vao_ = billboard_vao_ = billboard_vbo_ = 0;
+    sprite_prog_ = instanced_prog_ = screen_prog_ = sky_prog_ = billboard_prog_ = 0;
     white_tex_ = lut_tex_ = 0;
     sprite_verts_.clear();
     initialized_ = false;
@@ -153,6 +162,113 @@ void GlRenderer::InitDefaultResources() {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, white_px);
     glBindTexture(GL_TEXTURE_2D, 0);
+
+    // Centered unit quad for camera-facing 3D billboards
+    const float quad_verts[24] = {
+        -0.5f, -0.5f, 0.0f, 1.0f,
+         0.5f, -0.5f, 1.0f, 1.0f,
+         0.5f,  0.5f, 1.0f, 0.0f,
+         0.5f,  0.5f, 1.0f, 0.0f,
+        -0.5f,  0.5f, 0.0f, 0.0f,
+        -0.5f, -0.5f, 0.0f, 1.0f,
+    };
+    glGenVertexArrays(1, &billboard_vao_);
+    glBindVertexArray(billboard_vao_);
+    glGenBuffers(1, &billboard_vbo_);
+    glBindBuffer(GL_ARRAY_BUFFER, billboard_vbo_);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(quad_verts), quad_verts, GL_STATIC_DRAW);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), reinterpret_cast<void*>(0));
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), reinterpret_cast<void*>(2 * sizeof(float)));
+    glBindVertexArray(0);
+}
+
+void GlRenderer::InitBuiltinFallbackFont() {
+    // Compact 5x7 ASCII bitmap font (32..126) baked into font_id = 0 so gfx.draw_text(0, ...)
+    // always renders readable HUD text even if a ROM has not loaded a .ttf font.
+    static const uint8_t kFont5x7[95][5] = {
+        {0x00,0x00,0x00,0x00,0x00},{0x00,0x00,0x5F,0x00,0x00},{0x00,0x07,0x00,0x07,0x00},{0x14,0x7F,0x14,0x7F,0x14},
+        {0x24,0x2A,0x7F,0x2A,0x12},{0x23,0x13,0x08,0x64,0x62},{0x36,0x49,0x55,0x22,0x50},{0x00,0x05,0x03,0x00,0x00},
+        {0x00,0x1C,0x22,0x41,0x00},{0x00,0x41,0x22,0x1C,0x00},{0x14,0x08,0x3E,0x08,0x14},{0x08,0x08,0x3E,0x08,0x08},
+        {0x00,0x50,0x30,0x00,0x00},{0x08,0x08,0x08,0x08,0x08},{0x00,0x60,0x60,0x00,0x00},{0x20,0x10,0x08,0x04,0x02},
+        {0x3E,0x51,0x49,0x45,0x3E},{0x00,0x42,0x7F,0x40,0x00},{0x42,0x61,0x51,0x49,0x46},{0x21,0x41,0x45,0x4B,0x31},
+        {0x18,0x14,0x12,0x7F,0x10},{0x27,0x45,0x45,0x45,0x39},{0x3C,0x4A,0x49,0x49,0x30},{0x01,0x71,0x09,0x05,0x03},
+        {0x36,0x49,0x49,0x49,0x36},{0x06,0x49,0x49,0x29,0x1E},{0x00,0x36,0x36,0x00,0x00},{0x00,0x56,0x36,0x00,0x00},
+        {0x08,0x14,0x22,0x41,0x00},{0x14,0x14,0x14,0x14,0x14},{0x00,0x41,0x22,0x14,0x08},{0x02,0x01,0x51,0x09,0x06},
+        {0x32,0x49,0x79,0x41,0x3E},{0x7E,0x11,0x11,0x11,0x7E},{0x7F,0x49,0x49,0x49,0x36},{0x3E,0x41,0x41,0x41,0x22},
+        {0x7F,0x41,0x41,0x22,0x1C},{0x7F,0x49,0x49,0x49,0x41},{0x7F,0x09,0x09,0x09,0x01},{0x3E,0x41,0x49,0x49,0x7A},
+        {0x7F,0x08,0x08,0x08,0x7F},{0x00,0x41,0x7F,0x41,0x00},{0x20,0x40,0x41,0x3F,0x01},{0x7F,0x08,0x14,0x22,0x41},
+        {0x7F,0x40,0x40,0x40,0x40},{0x7F,0x02,0x0C,0x02,0x7F},{0x7F,0x04,0x08,0x10,0x7F},{0x3E,0x41,0x41,0x41,0x3E},
+        {0x7F,0x09,0x09,0x09,0x06},{0x3E,0x41,0x51,0x21,0x5E},{0x7F,0x09,0x19,0x29,0x46},{0x46,0x49,0x49,0x49,0x31},
+        {0x01,0x01,0x7F,0x01,0x01},{0x3F,0x40,0x40,0x40,0x3F},{0x1F,0x20,0x40,0x20,0x1F},{0x3F,0x40,0x38,0x40,0x3F},
+        {0x63,0x14,0x08,0x14,0x63},{0x07,0x08,0x70,0x08,0x07},{0x61,0x51,0x49,0x45,0x43},{0x00,0x7F,0x41,0x41,0x00},
+        {0x02,0x04,0x08,0x10,0x20},{0x00,0x41,0x41,0x7F,0x00},{0x04,0x02,0x01,0x02,0x04},{0x40,0x40,0x40,0x40,0x40},
+        {0x00,0x01,0x02,0x04,0x00},{0x20,0x54,0x54,0x54,0x78},{0x7F,0x48,0x44,0x44,0x38},{0x38,0x44,0x44,0x44,0x20},
+        {0x38,0x44,0x44,0x48,0x7F},{0x38,0x54,0x54,0x54,0x18},{0x08,0x7E,0x09,0x01,0x02},{0x0C,0x52,0x52,0x52,0x3E},
+        {0x7F,0x08,0x04,0x04,0x78},{0x00,0x44,0x7D,0x40,0x00},{0x20,0x40,0x44,0x3D,0x00},{0x7F,0x10,0x28,0x44,0x00},
+        {0x00,0x41,0x7F,0x40,0x00},{0x7C,0x04,0x18,0x04,0x78},{0x7C,0x08,0x04,0x04,0x78},{0x38,0x44,0x44,0x44,0x38},
+        {0x7C,0x14,0x14,0x14,0x08},{0x08,0x14,0x14,0x18,0x7C},{0x7C,0x08,0x04,0x04,0x08},{0x48,0x54,0x54,0x54,0x20},
+        {0x04,0x3F,0x44,0x40,0x20},{0x3C,0x40,0x40,0x20,0x7C},{0x1C,0x20,0x40,0x20,0x1C},{0x3C,0x40,0x30,0x40,0x3C},
+        {0x44,0x28,0x10,0x28,0x44},{0x0C,0x50,0x50,0x50,0x3C},{0x44,0x64,0x54,0x4C,0x44},{0x00,0x08,0x36,0x41,0x00},
+        {0x00,0x00,0x7F,0x00,0x00},{0x00,0x41,0x36,0x08,0x00},{0x08,0x04,0x08,0x10,0x08}
+    };
+
+    const int cols = 16, rows = 6, cell = 8;
+    const int aw = cols * cell, ah = rows * cell; // 128 x 48
+    std::vector<uint8_t> rgba(static_cast<size_t>(aw * ah * 4), 0);
+
+    BitmapFont font{};
+    font.pixel_height = 14.0f;
+    font.ascent = 14.0f;
+    font.line_height = 18.0f;
+    font.first_char = 32;
+    font.char_count = 95;
+    font.glyphs.resize(95);
+
+    for (int idx = 0; idx < 95; ++idx) {
+        const int gx = (idx % cols) * cell;
+        const int gy = (idx / cols) * cell;
+        for (int cx = 0; cx < 5; ++cx) {
+            const uint8_t bits = kFont5x7[idx][cx];
+            for (int cy = 0; cy < 7; ++cy) {
+                if ((bits >> cy) & 1) {
+                    const size_t px = static_cast<size_t>((gy + cy) * aw + (gx + cx));
+                    rgba[px * 4 + 0] = 255;
+                    rgba[px * 4 + 1] = 255;
+                    rgba[px * 4 + 2] = 255;
+                    rgba[px * 4 + 3] = 255;
+                }
+            }
+        }
+        BakedGlyph g{};
+        g.u0 = static_cast<float>(gx) / static_cast<float>(aw);
+        g.v0 = static_cast<float>(gy) / static_cast<float>(ah);
+        g.u1 = static_cast<float>(gx + 5) / static_cast<float>(aw);
+        g.v1 = static_cast<float>(gy + 7) / static_cast<float>(ah);
+        g.x0 = 0.0f;
+        g.y0 = -14.0f;
+        g.x1 = 10.0f;
+        g.y1 = 0.0f;
+        g.x_advance = 12.0f;
+        g.valid = true;
+        font.glyphs[static_cast<size_t>(idx)] = g;
+    }
+
+    GLuint tex = 0;
+    glGenTextures(1, &tex);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, aw, ah, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+    glBindTexture(GL_TEXTURE_2D, 0);
+
+    const uint32_t tex_handle = next_handle_++;
+    textures_[tex_handle] = tex;
+    font.tex_handle = tex_handle;
+    fonts_[0] = std::move(font);
 }
 
 void GlRenderer::InitSpriteBatcher() {
@@ -287,7 +403,32 @@ void GlRenderer::SetPostProcess(bool enable_bloom, bool enable_cas, float cas_sh
     glow_strength_ = std::clamp(glow_strength, 0.0f, 2.0f);
 }
 
+void GlRenderer::DrawSkyPass() {
+    if (!sky_enabled_ || !sky_prog_) return;
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_BLEND);
+    glDepthMask(GL_FALSE);
+
+    glUseProgram(sky_prog_);
+    glUniform3f(glGetUniformLocation(sky_prog_, "uSkyTop"), sky_top_[0], sky_top_[1], sky_top_[2]);
+    glUniform3f(glGetUniformLocation(sky_prog_, "uSkyHorizon"), sky_horizon_[0], sky_horizon_[1], sky_horizon_[2]);
+    glUniform3f(glGetUniformLocation(sky_prog_, "uSkyBottom"), sky_bottom_[0], sky_bottom_[1], sky_bottom_[2]);
+
+    glBindVertexArray(screen_vao_);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    glBindVertexArray(0);
+
+    glDepthMask(GL_TRUE);
+    glEnable(GL_DEPTH_TEST);
+    glEnable(GL_CULL_FACE);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    ++stats_.draw_calls;
+}
+
 void GlRenderer::BeginMainPass(float r, float g, float b, float a) {
+    in_light_pass_ = false;
     stats_ = RenderStats{};
     stats_.main_width = main_fbo_.width;
     stats_.main_height = main_fbo_.height;
@@ -297,9 +438,14 @@ void GlRenderer::BeginMainPass(float r, float g, float b, float a) {
     glBindFramebuffer(GL_FRAMEBUFFER, main_fbo_.fbo);
     glViewport(0, 0, static_cast<GLsizei>(main_fbo_.width), static_cast<GLsizei>(main_fbo_.height));
     glDisable(GL_SCISSOR_TEST);
+    glDepthMask(GL_TRUE);
     glClearColor(r, g, b, a);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+    DrawSkyPass();
     glEnable(GL_DEPTH_TEST);
+    glEnable(GL_CULL_FACE);
+    glCullFace(GL_BACK);
+    glFrontFace(GL_CCW);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 }
@@ -312,17 +458,20 @@ void GlRenderer::EndMainPass() {
 }
 
 void GlRenderer::BeginLightPass() {
+    in_light_pass_ = true;
     glBindFramebuffer(GL_FRAMEBUFFER, light_fbo_.fbo);
     glViewport(0, 0, static_cast<GLsizei>(light_fbo_.width), static_cast<GLsizei>(light_fbo_.height));
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
     glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
     glEnable(GL_BLEND);
     glBlendFunc(GL_ONE, GL_ONE);  // Additive glow pass
 }
 
 void GlRenderer::EndLightPass() {
     FlushSprites();
+    in_light_pass_ = false;
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
 
@@ -413,6 +562,18 @@ void GlRenderer::DrawSprite(uint32_t tex_id, float x, float y, float w, float h,
 void GlRenderer::FlushSprites() {
     if (sprite_verts_.empty()) return;
 
+    // Guarantee clean 2D overlay state (3D passes leave DEPTH_TEST + CULL_FACE enabled,
+    // which otherwise culls Y-flipped 2D ortho quads and discards HUD sprites/text!)
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glDepthMask(GL_FALSE);
+    glEnable(GL_BLEND);
+    if (in_light_pass_) {
+        glBlendFunc(GL_ONE, GL_ONE);
+    } else {
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    }
+
     const uint32_t quad_count = static_cast<uint32_t>(sprite_verts_.size() / 4);
     glUseProgram(sprite_prog_);
     glUniformMatrix4fv(glGetUniformLocation(sprite_prog_, "uViewProj"), 1, GL_FALSE, view_proj_2d_);
@@ -428,13 +589,16 @@ void GlRenderer::FlushSprites() {
                     sprite_verts_.data());
     glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(quad_count * 6), GL_UNSIGNED_SHORT, nullptr);
     glBindVertexArray(0);
+    glDepthMask(GL_TRUE);
 
     sprite_verts_.clear();
     ++stats_.draw_calls;
 }
 
 uint32_t GlRenderer::LoadTextureFromMemory(const uint8_t* bytes, size_t size, bool is_ktx, bool linear_filter, std::string* out_err) {
-    if (is_ktx) {
+    const bool has_ktx_magic = (bytes && size >= 4 &&
+                                bytes[0] == 0xAB && bytes[1] == 0x4B && bytes[2] == 0x54 && bytes[3] == 0x58);
+    if (is_ktx || has_ktx_magic) {
         KtxTextureData ktx;
         if (!ParseKtx1(bytes, size, ktx, out_err)) return 0;
         GLuint tex = UploadKtxTexture(ktx, linear_filter);
@@ -529,13 +693,15 @@ uint32_t GlRenderer::CreateInstancedMesh(const uint8_t* gltf_bytes, size_t gltf_
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(cpu.indices.size() * sizeof(uint32_t)),
                  cpu.indices.data(), GL_STATIC_DRAW);
 
-    // Per-vertex attributes (pos, normal, uv)
+    // Per-vertex attributes (pos, normal, uv, COLOR_0)
     glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(MeshVertex), reinterpret_cast<void*>(0));
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(MeshVertex), reinterpret_cast<void*>(offsetof(MeshVertex, px)));
     glEnableVertexAttribArray(1);
-    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(MeshVertex), reinterpret_cast<void*>(sizeof(float) * 3));
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(MeshVertex), reinterpret_cast<void*>(offsetof(MeshVertex, nx)));
     glEnableVertexAttribArray(2);
-    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(MeshVertex), reinterpret_cast<void*>(sizeof(float) * 6));
+    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(MeshVertex), reinterpret_cast<void*>(offsetof(MeshVertex, u)));
+    glEnableVertexAttribArray(8);
+    glVertexAttribPointer(8, 4, GL_FLOAT, GL_FALSE, sizeof(MeshVertex), reinterpret_cast<void*>(offsetof(MeshVertex, r)));
 
     // Per-instance buffer: mat4 model (loc 3..6) + vec4 tint (loc 7) with glVertexAttribDivisor = 1
     const size_t stride = GpuMesh::kInstanceFloats * sizeof(float);
@@ -596,6 +762,13 @@ bool GlRenderer::UpdateInstanceBuffer(uint32_t mesh_id, const float* instance_da
     return true;
 }
 
+void GlRenderer::SetMeshMaterial(uint32_t mesh_id, bool double_sided, float alpha_cutout) {
+    auto it = meshes_.find(mesh_id);
+    if (it == meshes_.end()) return;
+    it->second.double_sided = double_sided;
+    it->second.alpha_cutout = alpha_cutout;
+}
+
 void GlRenderer::DrawInstanced(uint32_t mesh_id, uint32_t tex_id, uint32_t shader_id, uint32_t override_count) {
     auto it = meshes_.find(mesh_id);
     if (it == meshes_.end()) return;
@@ -603,6 +776,19 @@ void GlRenderer::DrawInstanced(uint32_t mesh_id, uint32_t tex_id, uint32_t shade
 
     const uint32_t count = override_count > 0 ? std::min(override_count, m.max_instances) : m.active_instances;
     if (count == 0) return;
+
+    FlushSprites();
+    if (in_light_pass_) {
+        glDisable(GL_DEPTH_TEST);
+        glBlendFunc(GL_ONE, GL_ONE);
+    } else {
+        glEnable(GL_DEPTH_TEST);
+        glDepthMask(GL_TRUE);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    }
+    if (m.double_sided) glDisable(GL_CULL_FACE);
+    else { glEnable(GL_CULL_FACE); glCullFace(GL_BACK); }
 
     GLuint prog = instanced_prog_;
     if (shader_id != 0) {
@@ -620,11 +806,13 @@ void GlRenderer::DrawInstanced(uint32_t mesh_id, uint32_t tex_id, uint32_t shade
     GLint vp_loc = glGetUniformLocation(prog, "uViewProj");
     if (vp_loc >= 0) glUniformMatrix4fv(vp_loc, 1, GL_FALSE, view_proj_3d_);
     GLint ld_loc = glGetUniformLocation(prog, "uLightDir");
-    if (ld_loc >= 0) glUniform3f(ld_loc, 0.35f, 0.85f, 0.42f);
+    if (ld_loc >= 0) glUniform3f(ld_loc, light_dir_[0], light_dir_[1], light_dir_[2]);
     GLint fc_loc = glGetUniformLocation(prog, "uFogColor");
     if (fc_loc >= 0) glUniform3f(fc_loc, fog_color_[0], fog_color_[1], fog_color_[2]);
     GLint fr_loc = glGetUniformLocation(prog, "uFogRange");
     if (fr_loc >= 0) glUniform2f(fr_loc, fog_range_[0], fog_range_[1]);
+    GLint ac_loc = glGetUniformLocation(prog, "uAlphaCutout");
+    if (ac_loc >= 0) glUniform1f(ac_loc, m.alpha_cutout);
 
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, gl_tex);
@@ -648,6 +836,60 @@ void GlRenderer::DrawMeshSingle(uint32_t mesh_id, const float model_mat4[16], ui
     if (UpdateInstanceBuffer(mesh_id, inst, 20, 1)) {
         DrawInstanced(mesh_id, tex_id, shader_id, 1);
     }
+}
+
+void GlRenderer::DrawBillboard(uint32_t tex_id, float wx, float wy, float wz, float w, float h,
+                               float r, float g, float b, float a) {
+    if (!billboard_prog_ || !billboard_vao_) return;
+    FlushSprites();
+
+    // Extract camera Right and Up basis directly from rows 0 & 1 of column-major view_proj_3d_
+    auto norm3 = [](float& x, float& y, float& z, float fx, float fy, float fz) {
+        const float len = std::sqrt(x * x + y * y + z * z);
+        if (len > 1e-5f) { x /= len; y /= len; z /= len; }
+        else { x = fx; y = fy; z = fz; }
+    };
+    float rx = view_proj_3d_[0], ry = view_proj_3d_[4], rz = view_proj_3d_[8];
+    float ux = view_proj_3d_[1], uy = view_proj_3d_[5], uz = view_proj_3d_[9];
+    norm3(rx, ry, rz, 1.0f, 0.0f, 0.0f);
+    norm3(ux, uy, uz, 0.0f, 1.0f, 0.0f);
+
+    GLuint gl_tex = white_tex_;
+    if (tex_id != 0) {
+        auto it = textures_.find(tex_id);
+        if (it != textures_.end()) gl_tex = it->second;
+    }
+
+    glDisable(GL_CULL_FACE);
+    if (in_light_pass_) {
+        glDisable(GL_DEPTH_TEST);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_ONE, GL_ONE);
+    } else {
+        glEnable(GL_DEPTH_TEST);
+        glDepthMask(GL_FALSE);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    }
+
+    glUseProgram(billboard_prog_);
+    glUniformMatrix4fv(glGetUniformLocation(billboard_prog_, "uViewProj"), 1, GL_FALSE, view_proj_3d_);
+    glUniform3f(glGetUniformLocation(billboard_prog_, "uCenter"), wx, wy, wz);
+    glUniform3f(glGetUniformLocation(billboard_prog_, "uCamRight"), rx, ry, rz);
+    glUniform3f(glGetUniformLocation(billboard_prog_, "uCamUp"), ux, uy, uz);
+    glUniform2f(glGetUniformLocation(billboard_prog_, "uSize"), w, h);
+    glUniform4f(glGetUniformLocation(billboard_prog_, "uColor"), r, g, b, a);
+
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, gl_tex);
+    glUniform1i(glGetUniformLocation(billboard_prog_, "uTex"), 0);
+
+    glBindVertexArray(billboard_vao_);
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+    glBindVertexArray(0);
+    glDepthMask(GL_TRUE);
+
+    ++stats_.draw_calls;
 }
 
 uint32_t GlRenderer::LoadFontFromMemory(const uint8_t* ttf_bytes, size_t ttf_size, float pixel_height, std::string* out_err) {
@@ -679,8 +921,10 @@ uint32_t GlRenderer::LoadFontFromMemory(const uint8_t* ttf_bytes, size_t ttf_siz
 
 void GlRenderer::DrawText(uint32_t font_id, const std::string& text, float x, float y, float scale,
                           float r, float g, float b, float a) {
+    if (text.empty()) return;
     auto it = fonts_.find(font_id);
-    if (it == fonts_.end() || text.empty()) return;
+    if (it == fonts_.end()) it = fonts_.find(0);
+    if (it == fonts_.end()) return;
     const BitmapFont& font = it->second;
     const float safe_scale = std::max(0.1f, scale);
 
@@ -710,6 +954,7 @@ void GlRenderer::DrawText(uint32_t font_id, const std::string& text, float x, fl
 
 float GlRenderer::MeasureTextWidth(uint32_t font_id, const std::string& text, float scale) const {
     auto it = fonts_.find(font_id);
+    if (it == fonts_.end()) it = fonts_.find(0);
     if (it == fonts_.end()) return 0.0f;
     const BitmapFont& font = it->second;
     const float safe_scale = std::max(0.1f, scale);
@@ -734,6 +979,26 @@ void GlRenderer::SetFog(float r, float g, float b, float start_dist, float end_d
     fog_color_[2] = b;
     fog_range_[0] = start_dist;
     fog_range_[1] = end_dist;
+}
+
+void GlRenderer::SetLightDir(float x, float y, float z) {
+    const float len = std::sqrt(x * x + y * y + z * z);
+    if (len > 1e-5f) {
+        light_dir_[0] = x / len;
+        light_dir_[1] = y / len;
+        light_dir_[2] = z / len;
+    }
+}
+
+void GlRenderer::SetSkyGradient(float tr, float tg, float tb, float hr, float hg, float hb, float br, float bg, float bb) {
+    sky_enabled_ = true;
+    sky_top_[0] = tr; sky_top_[1] = tg; sky_top_[2] = tb;
+    sky_horizon_[0] = hr; sky_horizon_[1] = hg; sky_horizon_[2] = hb;
+    sky_bottom_[0] = br; sky_bottom_[1] = bg; sky_bottom_[2] = bb;
+}
+
+void GlRenderer::ClearSkyGradient() {
+    sky_enabled_ = false;
 }
 
 void GlRenderer::DestroyMesh(uint32_t mesh_id) {

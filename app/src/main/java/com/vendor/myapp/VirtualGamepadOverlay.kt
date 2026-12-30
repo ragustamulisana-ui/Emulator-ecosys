@@ -69,6 +69,7 @@ fun VirtualGamepadOverlay(
     layout: VirtualControlsLayout,
     onButtonChanged: (mask: Int, pressed: Boolean) -> Unit,
     onAxisChanged: (lx: Float, ly: Float) -> Unit = { _, _ -> },
+    onRightAxisChanged: (rx: Float, ry: Float) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(
@@ -86,17 +87,44 @@ fun VirtualGamepadOverlay(
         val hGap: Dp = if (compactWidth) 36.dp else 44.dp
         val pillWidth: Dp = if (compactWidth) 68.dp else 84.dp
         val pillGap: Dp = if (compactWidth) 10.dp else 18.dp
-        val stickSize: Dp = if (compactHeight || compactWidth) 108.dp else 128.dp
+        val defaultStickSize: Dp = if (compactHeight || compactWidth) 108.dp else 128.dp
+
+        val density = LocalDensity.current
+        val boxW = maxWidth
+        val boxH = maxHeight
+
+        val leftStickSlot = layout.layoutSlots["left_stick"]
+        val rightStickSlot = layout.layoutSlots["right_stick"]
 
         // Left side: Virtual Analog Joystick OR D-Pad
-        if (layout.showAnalogStick) {
-            VirtualAnalogStick(
-                size = stickSize,
-                onAxisChanged = onAxisChanged,
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(bottom = 8.dp),
-            )
+        if (layout.showAnalogStick && (leftStickSlot?.visible != false)) {
+            val lSize = leftStickSlot?.sizeDp?.coerceIn(72f, 180f)?.dp ?: defaultStickSize
+            if (leftStickSlot?.x != null && leftStickSlot.y != null) {
+                val xPx = with(density) { (boxW * leftStickSlot.x - lSize / 2).toPx().roundToInt().coerceAtLeast(0) }
+                val yPx = with(density) { (boxH * leftStickSlot.y - lSize / 2).toPx().roundToInt().coerceAtLeast(0) }
+                Box(modifier = Modifier.offset { IntOffset(xPx, yPx) }) {
+                    VirtualAnalogStick(
+                        size = lSize,
+                        accent = Color(0xFF2EE6A6),
+                        tag = "virtual_analog_stick",
+                        contentDesc = "Left analog stick",
+                        trackpadMode = false,
+                        onAxisChanged = onAxisChanged,
+                    )
+                }
+            } else {
+                VirtualAnalogStick(
+                    size = lSize,
+                    accent = Color(0xFF2EE6A6),
+                    tag = "virtual_analog_stick",
+                    contentDesc = "Left analog stick",
+                    trackpadMode = false,
+                    onAxisChanged = onAxisChanged,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(bottom = 8.dp),
+                )
+            }
         } else if (layout.showDpad) {
             Column(
                 modifier = Modifier.align(Alignment.BottomStart),
@@ -138,81 +166,207 @@ fun VirtualGamepadOverlay(
             }
         }
 
-        // Center bottom: START / SELECT
-        if (layout.showStartSelect) {
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(pillGap),
-            ) {
-                PillPadButton(
-                    label = "SELECT",
-                    contentDesc = stringResource(R.string.cd_btn_select),
-                    tag = "pad_select",
-                    pillWidth = pillWidth,
-                    onPressedChange = { onButtonChanged(GameButtonMask.SELECT, it) },
-                )
-                PillPadButton(
-                    label = "START",
-                    contentDesc = stringResource(R.string.cd_btn_start),
-                    tag = "pad_start",
-                    pillWidth = pillWidth,
-                    onPressedChange = { onButtonChanged(GameButtonMask.START, it) },
+        // Optional Right Stick (Analog or Trackpad camera mode)
+        if (layout.showRightStick && (rightStickSlot?.visible != false)) {
+            val rSize = (rightStickSlot?.sizeDp ?: layout.rightStickSizeDp).coerceIn(72f, 180f).dp
+            val isTrackpad = layout.rightStickMode == "trackpad"
+            val rxNorm = rightStickSlot?.x ?: layout.rightStickX
+            val ryNorm = rightStickSlot?.y ?: layout.rightStickY
+            if (rxNorm != null && ryNorm != null) {
+                val xPx = with(density) { (boxW * rxNorm - rSize / 2).toPx().roundToInt().coerceAtLeast(0) }
+                val yPx = with(density) { (boxH * ryNorm - rSize / 2).toPx().roundToInt().coerceAtLeast(0) }
+                Box(modifier = Modifier.offset { IntOffset(xPx, yPx) }) {
+                    VirtualAnalogStick(
+                        size = rSize,
+                        accent = Color(0xFF38BDF8),
+                        tag = "virtual_right_stick",
+                        contentDesc = "Right camera stick",
+                        trackpadMode = isTrackpad,
+                        onAxisChanged = onRightAxisChanged,
+                    )
+                }
+            } else {
+                VirtualAnalogStick(
+                    size = rSize,
+                    accent = Color(0xFF38BDF8),
+                    tag = "virtual_right_stick",
+                    contentDesc = "Right camera stick",
+                    trackpadMode = isTrackpad,
+                    onAxisChanged = onRightAxisChanged,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(
+                            end = if (layout.showFaceButtons) 168.dp else 8.dp,
+                            bottom = 10.dp,
+                        ),
                 )
             }
         }
 
-        // Right side: standard ABXY diamond
-        if (layout.showFaceButtons) {
-            Column(
-                modifier = Modifier.align(Alignment.BottomEnd),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                FacePadButton(
-                    label = layout.buttonLabels["Y"] ?: "Y",
-                    accent = Color(0xFF38BDF8),
-                    contentDesc = stringResource(R.string.cd_btn_y),
-                    tag = "pad_y",
-                    buttonSize = faceSize,
-                    onPressedChange = { onButtonChanged(GameButtonMask.Y, it) },
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(hGap),
-                ) {
-                    FacePadButton(
-                        label = layout.buttonLabels["X"] ?: "X",
-                        accent = Color(0xFFFBBF24),
-                        contentDesc = stringResource(R.string.cd_btn_x),
-                        tag = "pad_x",
-                        buttonSize = faceSize,
-                        onPressedChange = { onButtonChanged(GameButtonMask.X, it) },
-                    )
-                    FacePadButton(
-                        label = layout.buttonLabels["B"] ?: "B",
-                        accent = Color(0xFFF43F5E),
-                        contentDesc = stringResource(R.string.cd_btn_b),
-                        tag = "pad_b",
-                        buttonSize = faceSize,
-                        onPressedChange = { onButtonChanged(GameButtonMask.B, it) },
-                    )
+        // Center bottom / custom-positioned START & SELECT
+        val selectSlot = layout.layoutSlots["SELECT"]
+        val startSlot = layout.layoutSlots["START"]
+        val hasCustomStartSelect = (selectSlot?.x != null && selectSlot.y != null) ||
+            (startSlot?.x != null && startSlot.y != null)
+
+        if (layout.showStartSelect) {
+            if (hasCustomStartSelect) {
+                listOf(
+                    Triple("SELECT", GameButtonMask.SELECT, stringResource(R.string.cd_btn_select)),
+                    Triple("START", GameButtonMask.START, stringResource(R.string.cd_btn_start)),
+                ).forEach { (key, mask, cd) ->
+                    val slot = layout.layoutSlots[key]
+                    if (slot?.visible != false) {
+                        val lbl = slot?.label ?: layout.buttonLabels[key] ?: key
+                        val w = (slot?.sizeDp ?: pillWidth.value).coerceAtLeast(48f).dp
+                        val sx = slot?.x ?: if (key == "SELECT") 0.42f else 0.58f
+                        val sy = slot?.y ?: 0.90f
+                        val xPx = with(density) { (boxW * sx - w / 2).toPx().roundToInt().coerceAtLeast(0) }
+                        val yPx = with(density) { (boxH * sy - 24.dp).toPx().roundToInt().coerceAtLeast(0) }
+                        Box(modifier = Modifier.offset { IntOffset(xPx, yPx) }) {
+                            PillPadButton(
+                                label = lbl,
+                                contentDesc = cd,
+                                tag = "pad_${key.lowercase()}",
+                                pillWidth = w,
+                                onPressedChange = { onButtonChanged(mask, it) },
+                            )
+                        }
+                    }
                 }
-                FacePadButton(
-                    label = layout.buttonLabels["A"] ?: "A",
-                    accent = Color(0xFF10B981),
-                    contentDesc = stringResource(R.string.cd_btn_a),
-                    tag = "pad_a",
-                    buttonSize = faceSize,
-                    onPressedChange = { onButtonChanged(GameButtonMask.A, it) },
-                )
+            } else {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(pillGap),
+                ) {
+                    if (selectSlot?.visible != false) {
+                        PillPadButton(
+                            label = selectSlot?.label ?: layout.buttonLabels["SELECT"] ?: "SELECT",
+                            contentDesc = stringResource(R.string.cd_btn_select),
+                            tag = "pad_select",
+                            pillWidth = pillWidth,
+                            onPressedChange = { onButtonChanged(GameButtonMask.SELECT, it) },
+                        )
+                    }
+                    if (startSlot?.visible != false) {
+                        PillPadButton(
+                            label = startSlot?.label ?: layout.buttonLabels["START"] ?: "START",
+                            contentDesc = stringResource(R.string.cd_btn_start),
+                            tag = "pad_start",
+                            pillWidth = pillWidth,
+                            onPressedChange = { onButtonChanged(GameButtonMask.START, it) },
+                        )
+                    }
+                }
+            }
+        }
+
+        // Face buttons (diamond default OR individually positioned via controls.layout.{A,B,X,Y})
+        val faceSpecs = listOf(
+            FaceSpec("Y", GameButtonMask.Y, Color(0xFF38BDF8), stringResource(R.string.cd_btn_y)),
+            FaceSpec("X", GameButtonMask.X, Color(0xFFFBBF24), stringResource(R.string.cd_btn_x)),
+            FaceSpec("B", GameButtonMask.B, Color(0xFFF43F5E), stringResource(R.string.cd_btn_b)),
+            FaceSpec("A", GameButtonMask.A, Color(0xFF10B981), stringResource(R.string.cd_btn_a)),
+        )
+        val hasCustomFacePositions = faceSpecs.any { spec ->
+            val s = layout.layoutSlots[spec.key]
+            s?.x != null && s.y != null
+        }
+
+        if (layout.showFaceButtons) {
+            if (hasCustomFacePositions) {
+                faceSpecs.forEach { spec ->
+                    val slot = layout.layoutSlots[spec.key]
+                    if (slot?.visible != false) {
+                        val sz = (slot?.sizeDp ?: faceSize.value).coerceAtLeast(48f).dp
+                        val lbl = slot?.label ?: layout.buttonLabels[spec.key] ?: spec.key
+                        val fx = slot?.x ?: when (spec.key) {
+                            "Y" -> 0.86f
+                            "X" -> 0.78f
+                            "B" -> 0.93f
+                            else -> 0.86f
+                        }
+                        val fy = slot?.y ?: when (spec.key) {
+                            "Y" -> 0.56f
+                            "X" -> 0.69f
+                            "B" -> 0.69f
+                            else -> 0.82f
+                        }
+                        val xPx = with(density) { (boxW * fx - sz / 2).toPx().roundToInt().coerceAtLeast(0) }
+                        val yPx = with(density) { (boxH * fy - sz / 2).toPx().roundToInt().coerceAtLeast(0) }
+                        Box(modifier = Modifier.offset { IntOffset(xPx, yPx) }) {
+                            FacePadButton(
+                                label = lbl,
+                                accent = spec.accent,
+                                contentDesc = spec.contentDesc,
+                                tag = "pad_${spec.key.lowercase()}",
+                                buttonSize = sz,
+                                onPressedChange = { onButtonChanged(spec.mask, it) },
+                            )
+                        }
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier.align(Alignment.BottomEnd),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    val slotY = layout.layoutSlots["Y"]
+                    if (slotY?.visible != false) {
+                        FacePadButton(
+                            label = slotY?.label ?: layout.buttonLabels["Y"] ?: "Y",
+                            accent = Color(0xFF38BDF8),
+                            contentDesc = stringResource(R.string.cd_btn_y),
+                            tag = "pad_y",
+                            buttonSize = (slotY?.sizeDp ?: faceSize.value).coerceAtLeast(48f).dp,
+                            onPressedChange = { onButtonChanged(GameButtonMask.Y, it) },
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(hGap),
+                    ) {
+                        val slotX = layout.layoutSlots["X"]
+                        if (slotX?.visible != false) {
+                            FacePadButton(
+                                label = slotX?.label ?: layout.buttonLabels["X"] ?: "X",
+                                accent = Color(0xFFFBBF24),
+                                contentDesc = stringResource(R.string.cd_btn_x),
+                                tag = "pad_x",
+                                buttonSize = (slotX?.sizeDp ?: faceSize.value).coerceAtLeast(48f).dp,
+                                onPressedChange = { onButtonChanged(GameButtonMask.X, it) },
+                            )
+                        }
+                        val slotB = layout.layoutSlots["B"]
+                        if (slotB?.visible != false) {
+                            FacePadButton(
+                                label = slotB?.label ?: layout.buttonLabels["B"] ?: "B",
+                                accent = Color(0xFFF43F5E),
+                                contentDesc = stringResource(R.string.cd_btn_b),
+                                tag = "pad_b",
+                                buttonSize = (slotB?.sizeDp ?: faceSize.value).coerceAtLeast(48f).dp,
+                                onPressedChange = { onButtonChanged(GameButtonMask.B, it) },
+                            )
+                        }
+                    }
+                    val slotA = layout.layoutSlots["A"]
+                    if (slotA?.visible != false) {
+                        FacePadButton(
+                            label = slotA?.label ?: layout.buttonLabels["A"] ?: "A",
+                            accent = Color(0xFF10B981),
+                            contentDesc = stringResource(R.string.cd_btn_a),
+                            tag = "pad_a",
+                            buttonSize = (slotA?.sizeDp ?: faceSize.value).coerceAtLeast(48f).dp,
+                            onPressedChange = { onButtonChanged(GameButtonMask.A, it) },
+                        )
+                    }
+                }
             }
         }
 
         // Free-positioned custom HUD buttons defined in rom.json ("custom_buttons": [...])
-        val density = LocalDensity.current
-        val boxW = maxWidth
-        val boxH = maxHeight
         layout.customButtons.forEach { btn ->
             val accent = parseHexColor(btn.colorHex)
             val sz = btn.sizeDp.coerceAtLeast(48f).dp
@@ -232,10 +386,21 @@ fun VirtualGamepadOverlay(
     }
 }
 
+private data class FaceSpec(
+    val key: String,
+    val mask: Int,
+    val accent: Color,
+    val contentDesc: String,
+)
+
 @Composable
 private fun VirtualAnalogStick(
     size: Dp,
-    onAxisChanged: (lx: Float, ly: Float) -> Unit,
+    accent: Color,
+    tag: String,
+    contentDesc: String,
+    trackpadMode: Boolean,
+    onAxisChanged: (ax: Float, ay: Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
@@ -246,12 +411,16 @@ private fun VirtualAnalogStick(
     Box(
         modifier = modifier
             .size(size)
-            .clip(CircleShape)
-            .background(Color(0xFF0E1720).copy(alpha = 0.65f))
-            .border(1.5.dp, Color(0xFF334155), CircleShape)
-            .testTag("virtual_analog_stick")
-            .semantics { contentDescription = "Virtual analog stick" }
-            .pointerInput(maxRadiusPx) {
+            .clip(if (trackpadMode) RoundedCornerShape(26.dp) else CircleShape)
+            .background(Color(0xFF0E1720).copy(alpha = if (trackpadMode) 0.45f else 0.65f))
+            .border(
+                1.5.dp,
+                if (trackpadMode) accent.copy(alpha = 0.55f) else Color(0xFF334155),
+                if (trackpadMode) RoundedCornerShape(26.dp) else CircleShape,
+            )
+            .testTag(tag)
+            .semantics { this.contentDescription = contentDesc }
+            .pointerInput(maxRadiusPx, trackpadMode) {
                 detectDragGestures(
                     onDragEnd = {
                         knobX = 0f
@@ -265,33 +434,52 @@ private fun VirtualAnalogStick(
                     },
                     onDrag = { change, dragAmount ->
                         change.consume()
-                        val nx = knobX + dragAmount.x
-                        val ny = knobY + dragAmount.y
-                        val dist = hypot(nx, ny)
-                        if (dist > maxRadiusPx) {
-                            knobX = (nx / dist) * maxRadiusPx
-                            knobY = (ny / dist) * maxRadiusPx
+                        if (trackpadMode) {
+                            knobX = (dragAmount.x * 1.4f).coerceIn(-maxRadiusPx, maxRadiusPx)
+                            knobY = (dragAmount.y * 1.4f).coerceIn(-maxRadiusPx, maxRadiusPx)
+                            onAxisChanged(
+                                (dragAmount.x / maxRadiusPx).coerceIn(-1f, 1f),
+                                (dragAmount.y / maxRadiusPx).coerceIn(-1f, 1f),
+                            )
                         } else {
-                            knobX = nx
-                            knobY = ny
+                            val nx = knobX + dragAmount.x
+                            val ny = knobY + dragAmount.y
+                            val dist = hypot(nx, ny)
+                            if (dist > maxRadiusPx) {
+                                knobX = (nx / dist) * maxRadiusPx
+                                knobY = (ny / dist) * maxRadiusPx
+                            } else {
+                                knobX = nx
+                                knobY = ny
+                            }
+                            onAxisChanged(
+                                (knobX / maxRadiusPx).coerceIn(-1f, 1f),
+                                (knobY / maxRadiusPx).coerceIn(-1f, 1f),
+                            )
                         }
-                        onAxisChanged(
-                            (knobX / maxRadiusPx).coerceIn(-1f, 1f),
-                            (knobY / maxRadiusPx).coerceIn(-1f, 1f),
-                        )
                     },
                 )
             },
         contentAlignment = Alignment.Center,
     ) {
-        Box(
-            modifier = Modifier
-                .offset { IntOffset(knobX.roundToInt(), knobY.roundToInt()) }
-                .size(44.dp)
-                .clip(CircleShape)
-                .background(Color(0xFF2EE6A6).copy(alpha = 0.45f))
-                .border(2.dp, Color(0xFF2EE6A6), CircleShape),
-        )
+        if (!trackpadMode) {
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset(knobX.roundToInt(), knobY.roundToInt()) }
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(accent.copy(alpha = 0.45f))
+                    .border(2.dp, accent, CircleShape),
+            )
+        } else {
+            Text(
+                text = "CAM",
+                color = accent.copy(alpha = 0.7f),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.sp,
+            )
+        }
     }
 }
 

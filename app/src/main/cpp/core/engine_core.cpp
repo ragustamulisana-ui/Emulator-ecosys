@@ -1,9 +1,13 @@
 #include "core/engine_core.h"
 #include "core/log.h"
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <utility>
+#include <vector>
 
 namespace myengine {
 
@@ -35,6 +39,14 @@ bool EngineCore::Start(const std::string& rom_path, bool is_dev_mode, const Host
 
     if (!manifest_.controls_json.empty() && callbacks_.on_controls_layout) {
         callbacks_.on_controls_layout(manifest_.controls_json);
+    }
+    if (!manifest_.overlay_json.empty() && callbacks_.on_overlay_config) {
+        callbacks_.on_overlay_config(manifest_.overlay_json);
+    }
+    if (callbacks_.on_log) {
+        callbacks_.on_log(std::string("[Engine] Started ") + (is_dev_mode ? "DEV " : "ROM ") +
+                          manifest_.title + " (" + std::to_string(manifest_.internal_width) + "x" +
+                          std::to_string(manifest_.internal_height) + ")");
     }
 
     audio_.Init(&vfs_);
@@ -77,12 +89,16 @@ void EngineCore::OnResize(uint32_t width, uint32_t height) {
     std::lock_guard<std::mutex> lock(state_mutex_);
     surface_w_ = width;
     surface_h_ = height;
-    renderer_.ResizeSurface(width, height);
+    pending_resize_w_ = width;
+    pending_resize_h_ = height;
+    resize_hook_pending_.store(true);
 }
 
 void EngineCore::SetPaused(bool paused) {
-    paused_.store(paused);
+    const bool prev = paused_.exchange(paused);
     audio_.SetPaused(paused);
+    if (paused && !prev) pause_hook_pending_.store(true);
+    else if (!paused && prev) resume_hook_pending_.store(true);
 }
 
 void EngineCore::RequestReload() {
@@ -91,21 +107,91 @@ void EngineCore::RequestReload() {
 
 void EngineCore::OnTouch(int32_t pointer_id, int32_t action, float x, float y) {
     std::lock_guard<std::mutex> lock(state_mutex_);
-    const bool is_down = (action == 0 || action == 5 || action == 2); // DOWN, POINTER_DOWN, MOVE
+    const float nx = (surface_w_ > 0) ? std::clamp(x / static_cast<float>(surface_w_), 0.0f, 1.0f) : 0.0f;
+    const float ny = (surface_h_ > 0) ? std::clamp(y / static_cast<float>(surface_h_), 0.0f, 1.0f) : 0.0f;
+
+    if (action == 3) { // ACTION_CANCEL
+        for (auto& t : input_.touches) {
+            t.down = false;
+            t.id = -1;
+        }
+        has_prev_pinch_dist_ = false;
+        return;
+    }
+
+    const bool is_move = (action == 2);
+    const bool is_down = (action == 0 || action == 5 || is_move); // DOWN, POINTER_DOWN, MOVE
+
+    InputState::TouchPoint* matched = nullptr;
     for (auto& t : input_.touches) {
         if (t.down && t.id == pointer_id) {
-            t.x = x; t.y = y; t.down = is_down;
-            if (!is_down) t.id = -1;
+            matched = &t;
+            break;
+        }
+    }
+
+    if (!is_down) {
+        if (matched) {
+            matched->x = nx;
+            matched->y = ny;
+            matched->down = false;
+            matched->id = -1;
+        }
+        has_prev_pinch_dist_ = false;
+        return;
+    }
+
+    if (matched) {
+        const float dx = nx - matched->x;
+        const float dy = ny - matched->y;
+        matched->x = nx;
+        matched->y = ny;
+        matched->down = true;
+
+        if (is_move) {
+            int active_count = 0;
+            const InputState::TouchPoint* first = nullptr;
+            const InputState::TouchPoint* second = nullptr;
+            for (const auto& t : input_.touches) {
+                if (t.down) {
+                    if (!first) first = &t;
+                    else if (!second) second = &t;
+                    ++active_count;
+                }
+            }
+            if (active_count == 1) {
+                input_.camera_drag_dx += dx;
+                input_.camera_drag_dy += dy;
+                has_prev_pinch_dist_ = false;
+            } else if (active_count >= 2 && first && second) {
+                const float dist = std::hypot(second->x - first->x, second->y - first->y);
+                if (has_prev_pinch_dist_) {
+                    input_.pinch_zoom_dz += (dist - prev_pinch_dist_);
+                }
+                prev_pinch_dist_ = dist;
+                has_prev_pinch_dist_ = true;
+            }
+        }
+        return;
+    }
+
+    // New pointer down
+    for (auto& t : input_.touches) {
+        if (!t.down) {
+            t.id = pointer_id;
+            t.x = nx;
+            t.y = ny;
+            t.down = true;
+            has_prev_pinch_dist_ = false;
             return;
         }
     }
-    if (is_down) {
-        for (auto& t : input_.touches) {
-            if (!t.down) {
-                t.id = pointer_id; t.x = x; t.y = y; t.down = true;
-                return;
-            }
-        }
+}
+
+void EngineCore::OnKey(int32_t keycode, bool down) {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    if (pending_keys_.size() < 64) {
+        pending_keys_.emplace_back(keycode, down);
     }
 }
 
@@ -238,6 +324,27 @@ void EngineCore::RenderLoop() {
             }
         }
 
+        if (egl_display_ != EGL_NO_DISPLAY) {
+            if (pause_hook_pending_.exchange(false)) {
+                lua_.CallOnPause();
+            }
+            if (resume_hook_pending_.exchange(false)) {
+                lua_.CallOnResume();
+            }
+            if (resize_hook_pending_.exchange(false)) {
+                uint32_t rw = 0, rh = 0;
+                {
+                    std::lock_guard<std::mutex> lock(state_mutex_);
+                    rw = pending_resize_w_;
+                    rh = pending_resize_h_;
+                }
+                if (rw > 0 && rh > 0) {
+                    renderer_.ResizeSurface(rw, rh);
+                    lua_.CallOnResize(rw, rh);
+                }
+            }
+        }
+
         if (egl_display_ == EGL_NO_DISPLAY || paused_.load()) {
             std::this_thread::sleep_for(std::chrono::milliseconds(16));
             prev = Clock::now();
@@ -265,15 +372,24 @@ void EngineCore::RenderLoop() {
         }
 
         InputState snap;
+        std::vector<std::pair<int32_t, bool>> keys_batch;
         {
             std::lock_guard<std::mutex> lock(state_mutex_);
             snap = input_;
+            input_.camera_drag_dx = 0.0f;
+            input_.camera_drag_dy = 0.0f;
+            input_.pinch_zoom_dz = 0.0f;
+            keys_batch.swap(pending_keys_);
         }
         const uint32_t rss_kb = QueryRssKb();
         lua_.SetInputSnapshot(snap);
         lua_.SetTelemetry(current_fps, rss_kb);
         lua_.FlushNetResponses();
+        for (const auto& k : keys_batch) {
+            lua_.CallOnKey(k.first, k.second);
+        }
         lua_.CallUpdate(dt);
+        lua_.AdvanceInputFrame();
 
         // --- 3-Pass OpenGL ES 3.0 Pipeline ---
         renderer_.BeginMainPass(0.04f, 0.07f, 0.10f, 1.0f);

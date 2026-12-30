@@ -16,7 +16,7 @@ class GlRenderer;
 class AudioEngine;
 
 struct InputState {
-    // Up to 10 simultaneous touch points
+    // Up to 10 simultaneous touch points (x/y normalized 0.0..1.0 across SurfaceView)
     struct TouchPoint {
         int32_t id = -1;
         float x = 0.0f;
@@ -30,6 +30,10 @@ struct InputState {
     float left_y = 0.0f;
     float right_x = 0.0f;
     float right_y = 0.0f;
+    // Normalized single-finger drag delta and 2-finger pinch delta for camera control
+    float camera_drag_dx = 0.0f;
+    float camera_drag_dy = 0.0f;
+    float pinch_zoom_dz = 0.0f;
 };
 
 struct NetRequestPayload {
@@ -53,6 +57,8 @@ struct HostCallbacks {
     std::function<std::string(const std::string& rom_id, const std::string& key)> on_load_json;
     std::function<void(const NetRequestPayload& req)> on_http_request;
     std::function<void(const std::string& controls_json)> on_controls_layout;
+    std::function<void(const std::string& overlay_json)> on_overlay_config;
+    std::function<void(const std::string& line)> on_log;
 };
 
 // LuaJIT 2.1 + FFI bridge exposing: gfx, input, audio, sys, net
@@ -71,11 +77,17 @@ public:
     void CallUpdate(float dt);
     void CallDrawMain();
     void CallDrawGlow();
+    void CallOnPause();
+    void CallOnResume();
+    void CallOnResize(uint32_t width, uint32_t height);
+    void CallOnKey(int32_t keycode, bool down);
+    void AdvanceInputFrame();
     void EnqueueNetResponse(NetResponsePayload resp);
     void FlushNetResponses();
 
     void SetInputSnapshot(const InputState& state);
     void SetTelemetry(float fps, uint32_t memory_kb);
+    void EmitLog(const std::string& line);
 
     bool HasError() const { return !last_error_.empty(); }
     const std::string& LastError() const { return last_error_; }
@@ -94,6 +106,7 @@ private:
     HostCallbacks callbacks_;
 
     InputState input_{};
+    uint32_t prev_buttons_ = 0;
     float fps_ = 0.0f;
     uint32_t memory_kb_ = 0;
     int32_t next_net_id_ = 1;

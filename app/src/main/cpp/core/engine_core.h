@@ -41,6 +41,7 @@ public:
     void RequestReload();
 
     void OnTouch(int32_t pointer_id, int32_t action, float x, float y);
+    void OnKey(int32_t keycode, bool down);
     void SetButtonState(uint32_t button_mask, bool pressed);
     void SetAxis(float lx, float ly, float rx, float ry);
     void DeliverNetResponse(int32_t request_id, int32_t status_code, const std::string& body, const std::string& error);
@@ -73,10 +74,18 @@ private:
 
     std::mutex state_mutex_;
     InputState input_{};
+    bool has_prev_pinch_dist_ = false;
+    float prev_pinch_dist_ = 0.0f;
+    uint32_t pending_resize_w_ = 0;
+    uint32_t pending_resize_h_ = 0;
+    std::vector<std::pair<int32_t, bool>> pending_keys_;
     std::atomic<bool> running_{false};
     std::atomic<bool> paused_{false};
     std::atomic<bool> reload_requested_{false};
     std::atomic<bool> surface_dirty_{false};
+    std::atomic<bool> pause_hook_pending_{false};
+    std::atomic<bool> resume_hook_pending_{false};
+    std::atomic<bool> resize_hook_pending_{false};
     std::thread render_thread_;
 
     mutable std::mutex telemetry_mutex_;

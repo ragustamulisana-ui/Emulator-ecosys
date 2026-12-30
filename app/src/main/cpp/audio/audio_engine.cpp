@@ -72,6 +72,7 @@ struct AudioEngine::Impl {
     ma_decoder bgm_decoder{};
     ma_sound bgm_sound{};
     bool bgm_active = false;
+    bool bgm_paused = false;
 
     uint32_t next_sfx_id = 1;
     std::unordered_map<uint32_t, std::unique_ptr<CachedSfx>> sfx_cache;
@@ -169,6 +170,7 @@ bool AudioEngine::PlayBgm(const std::string& rel_path, bool loop, float volume) 
     ma_sound_set_volume(&impl_->bgm_sound, std::clamp(volume, 0.0f, 1.0f));
     ma_sound_start(&impl_->bgm_sound);
     impl_->bgm_active = true;
+    impl_->bgm_paused = false;
     return true;
 #else
     return false;
@@ -181,6 +183,20 @@ void AudioEngine::StopBgm() {
         ma_sound_uninit(&impl_->bgm_sound);
         ma_decoder_uninit(&impl_->bgm_decoder);
         impl_->bgm_active = false;
+        impl_->bgm_paused = false;
+    }
+#endif
+}
+
+void AudioEngine::PauseBgm(bool paused) {
+#if MYENGINE_HAS_MINIAUDIO
+    if (!impl_->bgm_active) return;
+    if (paused && !impl_->bgm_paused) {
+        ma_sound_stop(&impl_->bgm_sound);
+        impl_->bgm_paused = true;
+    } else if (!paused && impl_->bgm_paused) {
+        ma_sound_start(&impl_->bgm_sound);
+        impl_->bgm_paused = false;
     }
 #endif
 }

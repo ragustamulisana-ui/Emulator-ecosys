@@ -146,9 +146,13 @@ class GamePlayerActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    private var hardwareGamepadDetected = false
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        engineBridge.sendKey(keyCode, true)
         val mask = mapGamepadKey(keyCode)
         if (mask != 0) {
+            hardwareGamepadDetected = true
             engineBridge.setButtonState(mask, true)
             return true
         }
@@ -156,6 +160,7 @@ class GamePlayerActivity : ComponentActivity() {
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
+        engineBridge.sendKey(keyCode, false)
         val mask = mapGamepadKey(keyCode)
         if (mask != 0) {
             engineBridge.setButtonState(mask, false)
@@ -172,6 +177,12 @@ class GamePlayerActivity : ComponentActivity() {
             val ly = event.getAxisValue(MotionEvent.AXIS_Y)
             val rx = event.getAxisValue(MotionEvent.AXIS_Z)
             val ry = event.getAxisValue(MotionEvent.AXIS_RZ)
+            if (!hardwareGamepadDetected &&
+                (kotlin.math.abs(lx) > 0.15f || kotlin.math.abs(ly) > 0.15f ||
+                    kotlin.math.abs(rx) > 0.15f || kotlin.math.abs(ry) > 0.15f)
+            ) {
+                hardwareGamepadDetected = true
+            }
             engineBridge.setAxis(lx, ly, rx, ry)
             return true
         }
@@ -193,6 +204,8 @@ class GamePlayerActivity : ComponentActivity() {
         KeyEvent.KEYCODE_BUTTON_SELECT -> GameButtonMask.SELECT
         else -> 0
     }
+
+    fun isHardwareGamepadActive(): Boolean = hardwareGamepadDetected
 
     private fun hideSystemBars() {
         val controller = WindowCompat.getInsetsController(window, window.decorView)
@@ -227,16 +240,30 @@ private fun PlayerScreen(
     val context = LocalContext.current
     val luaError by bridge.luaError.collectAsStateWithLifecycle()
     val controlsLayout by bridge.controlsLayout.collectAsStateWithLifecycle()
+    val overlayConfig by bridge.overlayConfig.collectAsStateWithLifecycle()
+    val engineLogs by bridge.engineLogs.collectAsStateWithLifecycle()
     val telemetry by bridge.telemetry.collectAsStateWithLifecycle()
     var showControls by remember { mutableStateOf(initialSettings.showVirtualGamepad) }
+    var userToggledControls by remember { mutableStateOf(false) }
+    var showConsole by remember { mutableStateOf(false) }
     var lastPressedButton by remember { mutableStateOf("NONE") }
     var copiedError by remember(luaError) { mutableStateOf(false) }
 
+    val activity = context as? GamePlayerActivity
+    var autoHiddenByGamepad by remember { mutableStateOf(false) }
+
     BackHandler(onBack = onExit)
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(controlsLayout.autoHideOnGamepad) {
         while (true) {
             bridge.pollTelemetry()
+            if (controlsLayout.autoHideOnGamepad && !userToggledControls && activity != null) {
+                val hasPad = activity.isHardwareGamepadActive()
+                if (hasPad && !autoHiddenByGamepad) {
+                    autoHiddenByGamepad = true
+                    showControls = false
+                }
+            }
             delay(500L)
         }
     }
@@ -266,13 +293,27 @@ private fun PlayerScreen(
                             }
                         })
                         setOnTouchListener { _, ev ->
-                            val idx = ev.actionIndex
-                            bridge.sendTouch(
-                                ev.getPointerId(idx),
-                                ev.actionMasked,
-                                ev.getX(idx),
-                                ev.getY(idx),
-                            )
+                            when (ev.actionMasked) {
+                                MotionEvent.ACTION_MOVE -> {
+                                    for (i in 0 until ev.pointerCount) {
+                                        bridge.sendTouch(
+                                            ev.getPointerId(i),
+                                            MotionEvent.ACTION_MOVE,
+                                            ev.getX(i),
+                                            ev.getY(i),
+                                        )
+                                    }
+                                }
+                                else -> {
+                                    val idx = ev.actionIndex
+                                    bridge.sendTouch(
+                                        ev.getPointerId(idx),
+                                        ev.actionMasked,
+                                        ev.getX(idx),
+                                        ev.getY(idx),
+                                    )
+                                }
+                            }
                             true
                         }
                     }
@@ -379,12 +420,19 @@ private fun PlayerScreen(
                     }
                 },
                 onAxisChanged = { lx, ly ->
-                    bridge.setAxis(lx, ly, 0f, 0f)
+                    bridge.setLeftAxis(lx, ly)
+                },
+                onRightAxisChanged = { rx, ry ->
+                    bridge.setRightAxis(rx, ry)
                 },
             )
         }
 
         // 3. Top Runtime HUD & Controls Bar
+        val showStatsPill = initialSettings.showTelemetryHud &&
+            overlayConfig.showStats &&
+            overlayConfig.statsCorner != "hidden"
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -413,36 +461,19 @@ private fun PlayerScreen(
                     )
                 }
 
-                if (initialSettings.showTelemetryHud) {
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = Color(0xFF0E1720).copy(alpha = 0.82f),
-                        modifier = Modifier.border(1.dp, Color(0xFF233544), RoundedCornerShape(10.dp)),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = if (isDevMode) "DEV" else "ROM",
-                                color = if (isDevMode) Color(0xFFFBBF24) else Color(0xFF34D399),
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace,
-                            )
-                            Text(
-                                text = "${telemetry.fps.toInt()} FPS · ${telemetry.memoryKb / 1024} MB · ${telemetry.internalWidth}x${telemetry.internalHeight}",
-                                color = Color(0xFFE2E8F0),
-                                fontSize = 11.sp,
-                                fontFamily = FontFamily.Monospace,
-                            )
-                        }
-                    }
+                if (showStatsPill && overlayConfig.statsCorner == "top_left") {
+                    StatsPill(isDevMode = isDevMode, telemetry = telemetry)
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (showStatsPill && overlayConfig.statsCorner == "top_right") {
+                    StatsPill(isDevMode = isDevMode, telemetry = telemetry)
+                }
+
                 if (isDevMode) {
                     IconButton(
                         onClick = { bridge.reloadScript() },
@@ -479,7 +510,25 @@ private fun PlayerScreen(
                 }
 
                 IconButton(
-                    onClick = { showControls = !showControls },
+                    onClick = { showConsole = !showConsole },
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF0E1720).copy(alpha = 0.8f))
+                        .testTag("player_toggle_console"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Terminal,
+                        contentDescription = stringResource(R.string.cd_engine_console),
+                        tint = if (showConsole) Color(0xFF34D399) else Color(0xFF94A3B8),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+
+                IconButton(
+                    onClick = {
+                        userToggledControls = true
+                        showControls = !showControls
+                    },
                     modifier = Modifier
                         .clip(RoundedCornerShape(12.dp))
                         .background(Color(0xFF0E1720).copy(alpha = 0.8f))
@@ -490,6 +539,72 @@ private fun PlayerScreen(
                         contentDescription = stringResource(R.string.cd_toggle_controls),
                         tint = if (showControls) Color(0xFF38BDF8) else Color(0xFF64748B),
                         modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
+
+        // 3b. Live Engine Console Overlay (print(), load_font, GLSL diagnostics)
+        AnimatedVisibility(
+            visible = showConsole,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(start = 12.dp, top = 58.dp, end = 12.dp),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = Color(0xFF0A1219).copy(alpha = 0.90f),
+                modifier = Modifier
+                    .widthIn(max = 520.dp)
+                    .fillMaxWidth(0.82f)
+                    .border(1.dp, Color(0xFF233544), RoundedCornerShape(14.dp))
+                    .testTag("engine_console_overlay"),
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "ENGINE CONSOLE (${engineLogs.size})",
+                            color = Color(0xFF34D399),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    val allLogs = engineLogs.joinToString("\n")
+                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    cm.setPrimaryClip(ClipData.newPlainText("MyRom Console", allLogs))
+                                    Toast.makeText(context, context.getString(R.string.toast_logs_copied), Toast.LENGTH_SHORT).show()
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
+                                Text(stringResource(R.string.action_copy_logs), fontSize = 11.sp, color = Color(0xFF38BDF8))
+                            }
+                            OutlinedButton(
+                                onClick = { bridge.clearLogs() },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
+                                Text(stringResource(R.string.action_clear_logs), fontSize = 11.sp, color = Color(0xFFCBD5E1))
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = if (engineLogs.isEmpty()) "(Belum ada output log / print())" else engineLogs.joinToString("\n"),
+                        color = Color(0xFFE2E8F0),
+                        fontSize = 10.5.sp,
+                        lineHeight = 15.sp,
+                        fontFamily = FontFamily.Monospace,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 160.dp)
+                            .verticalScroll(rememberScrollState()),
                     )
                 }
             }
@@ -587,6 +702,35 @@ private fun PlayerScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun StatsPill(isDevMode: Boolean, telemetry: EngineTelemetry) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = Color(0xFF0E1720).copy(alpha = 0.82f),
+        modifier = Modifier.border(1.dp, Color(0xFF233544), RoundedCornerShape(10.dp)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = if (isDevMode) "DEV" else "ROM",
+                color = if (isDevMode) Color(0xFFFBBF24) else Color(0xFF34D399),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
+            )
+            Text(
+                text = "${telemetry.fps.toInt()} FPS · ${telemetry.memoryKb / 1024} MB · ${telemetry.internalWidth}x${telemetry.internalHeight}",
+                color = Color(0xFFE2E8F0),
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace,
+            )
         }
     }
 }

@@ -10,6 +10,7 @@ struct MeshVertex {
     float px, py, pz;
     float nx, ny, nz;
     float u, v;
+    float r = 1.0f, g = 1.0f, b = 1.0f, a = 1.0f;
 };
 
 struct CpuMeshData {

@@ -19,7 +19,41 @@ struct RomManifest {
     float cas_sharpness = 0.5f;
     std::string lut_path;
     std::string controls_json;       // Raw JSON forwarded to Kotlin VirtualGamepadOverlay
+    std::string overlay_json;        // Raw JSON forwarded to Kotlin HUD overlay settings
 };
+
+inline std::string ExtractJsonObjectSlice(std::string_view json, std::string_view key) {
+    std::string needle = "\"";
+    needle.append(key);
+    needle.push_back('"');
+    size_t key_pos = json.find(needle);
+    if (key_pos == std::string_view::npos) return "";
+    size_t colon = json.find(':', key_pos + needle.size());
+    if (colon == std::string_view::npos) return "";
+    size_t start = json.find_first_of("[{", colon);
+    if (start == std::string_view::npos) return "";
+    char open = json[start];
+    char close = (open == '[') ? ']' : '}';
+    int depth = 0;
+    bool in_str = false;
+    for (size_t i = start; i < json.size(); ++i) {
+        char c = json[i];
+        if (c == '\\' && in_str) {
+            ++i;
+            continue;
+        }
+        if (c == '"') {
+            in_str = !in_str;
+            continue;
+        }
+        if (in_str) continue;
+        if (c == open) ++depth;
+        else if (c == close && --depth == 0) {
+            return std::string(json.substr(start, i - start + 1));
+        }
+    }
+    return "";
+}
 
 // Zero-dependency mini JSON string/int/bool extractor for rom.json (avoids pulling nlohmann/json
 // into the tight entry-level binary).
@@ -97,26 +131,8 @@ inline RomManifest ParseRomManifest(std::string_view json) {
         if (f >= 0.0f && f <= 1.0f) m.cas_sharpness = f;
     }
 
-    // Preserve raw controls array/object JSON slice for Kotlin VirtualGamepadOverlay
-    size_t ctrl_key = json.find("\"controls\"");
-    if (ctrl_key != std::string_view::npos) {
-        size_t colon = json.find(':', ctrl_key);
-        if (colon != std::string_view::npos) {
-            size_t start = json.find_first_of("[{", colon);
-            if (start != std::string_view::npos) {
-                char open = json[start];
-                char close = (open == '[') ? ']' : '}';
-                int depth = 0;
-                for (size_t i = start; i < json.size(); ++i) {
-                    if (json[i] == open) ++depth;
-                    else if (json[i] == close && --depth == 0) {
-                        m.controls_json = std::string(json.substr(start, i - start + 1));
-                        break;
-                    }
-                }
-            }
-        }
-    }
+    m.controls_json = ExtractJsonObjectSlice(json, "controls");
+    m.overlay_json = ExtractJsonObjectSlice(json, "overlay");
 
     return m;
 }

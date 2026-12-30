@@ -18,6 +18,8 @@ jmethodID g_mid_on_save_json = nullptr;
 jmethodID g_mid_on_load_json = nullptr;
 jmethodID g_mid_on_http_request = nullptr;
 jmethodID g_mid_on_controls_layout = nullptr;
+jmethodID g_mid_on_overlay_config = nullptr;
+jmethodID g_mid_on_engine_log = nullptr;
 
 class ScopedJniEnv {
 public:
@@ -71,6 +73,8 @@ Java_com_vendor_myapp_EngineBridge_nativeStart(
     g_mid_on_load_json      = env->GetMethodID(cls, "onNativeLoadJson", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
     g_mid_on_http_request   = env->GetMethodID(cls, "onNativeHttpRequest", "(ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
     g_mid_on_controls_layout = env->GetMethodID(cls, "onNativeControlsLayout", "(Ljava/lang/String;)V");
+    g_mid_on_overlay_config  = env->GetMethodID(cls, "onNativeOverlayConfig", "(Ljava/lang/String;)V");
+    g_mid_on_engine_log      = env->GetMethodID(cls, "onNativeEngineLog", "(Ljava/lang/String;)V");
 
     myengine::HostCallbacks cb;
     cb.on_lua_error = [](const std::string& err) {
@@ -129,6 +133,20 @@ Java_com_vendor_myapp_EngineBridge_nativeStart(
         j.get()->CallVoidMethod(g_bridge_global, g_mid_on_controls_layout, s);
         j.get()->DeleteLocalRef(s);
     };
+    cb.on_overlay_config = [](const std::string& json) {
+        ScopedJniEnv j;
+        if (!j.get() || !g_bridge_global || !g_mid_on_overlay_config) return;
+        jstring s = j.get()->NewStringUTF(json.c_str());
+        j.get()->CallVoidMethod(g_bridge_global, g_mid_on_overlay_config, s);
+        j.get()->DeleteLocalRef(s);
+    };
+    cb.on_log = [](const std::string& line) {
+        ScopedJniEnv j;
+        if (!j.get() || !g_bridge_global || !g_mid_on_engine_log) return;
+        jstring s = j.get()->NewStringUTF(line.c_str());
+        j.get()->CallVoidMethod(g_bridge_global, g_mid_on_engine_log, s);
+        j.get()->DeleteLocalRef(s);
+    };
 
     g_engine = std::make_unique<myengine::EngineCore>();
     return g_engine->Start(FromJString(env, rom_path), is_dev_mode == JNI_TRUE, cb) ? JNI_TRUE : JNI_FALSE;
@@ -177,6 +195,11 @@ Java_com_vendor_myapp_EngineBridge_nativeReloadScript(JNIEnv*, jobject) {
 extern "C" JNIEXPORT void JNICALL
 Java_com_vendor_myapp_EngineBridge_nativeOnTouch(JNIEnv*, jobject, jint pointer_id, jint action, jfloat x, jfloat y) {
     if (g_engine) g_engine->OnTouch(pointer_id, action, x, y);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_vendor_myapp_EngineBridge_nativeOnKey(JNIEnv*, jobject, jint key_code, jboolean down) {
+    if (g_engine) g_engine->OnKey(static_cast<int32_t>(key_code), down == JNI_TRUE);
 }
 
 extern "C" JNIEXPORT void JNICALL

@@ -34,35 +34,39 @@ class EngineBridge(context: Context) {
     private val _controlsLayout = MutableStateFlow(VirtualControlsLayout())
     val controlsLayout: StateFlow<VirtualControlsLayout> = _controlsLayout.asStateFlow()
 
+    private val _overlayConfig = MutableStateFlow(OverlayHudConfig())
+    val overlayConfig: StateFlow<OverlayHudConfig> = _overlayConfig.asStateFlow()
+
+    private val _engineLogs = MutableStateFlow<List<String>>(emptyList())
+    val engineLogs: StateFlow<List<String>> = _engineLogs.asStateFlow()
+
     private val _telemetry = MutableStateFlow(EngineTelemetry())
     val telemetry: StateFlow<EngineTelemetry> = _telemetry.asStateFlow()
+
+    private var cachedLx = 0f
+    private var cachedLy = 0f
+    private var cachedRx = 0f
+    private var cachedRy = 0f
 
     val isNativeAvailable: Boolean
         get() = isNativeLoaded
 
     fun start(romPath: String, isDevMode: Boolean): Boolean {
         _luaError.value = null
-        // Pre-load rom.json controls layout on Kotlin side when in Dev Mode so overlay appears immediately
+        _engineLogs.value = emptyList()
+        _overlayConfig.value = OverlayHudConfig()
+        _controlsLayout.value = VirtualControlsLayout()
+        // Pre-load rom.json controls & overlay config on Kotlin side when in Dev Mode
         if (isDevMode) {
             val manifestFile = File(romPath, "rom.json")
             if (manifestFile.isFile) {
                 runCatching {
-                    val json = manifestFile.readText()
-                    val ctrlStart = json.indexOf("\"controls\"")
-                    if (ctrlStart >= 0) {
-                        val openIdx = json.indexOf('{', ctrlStart)
-                        if (openIdx >= 0) {
-                            var depth = 0
-                            for (i in openIdx until json.length) {
-                                if (json[i] == '{') depth++
-                                else if (json[i] == '}' && --depth == 0) {
-                                    _controlsLayout.value = MyRomInspector.parseControlsLayout(
-                                        json.substring(openIdx, i + 1)
-                                    )
-                                    break
-                                }
-                            }
-                        }
+                    val obj = org.json.JSONObject(manifestFile.readText())
+                    obj.optJSONObject("controls")?.let {
+                        _controlsLayout.value = MyRomInspector.parseControlsLayout(it.toString())
+                    }
+                    obj.optJSONObject("overlay")?.let {
+                        _overlayConfig.value = MyRomInspector.parseOverlayConfig(it.toString())
                     }
                 }
             }
@@ -113,12 +117,36 @@ class EngineBridge(context: Context) {
         if (isNativeLoaded) nativeOnTouch(pointerId, action, x, y)
     }
 
+    fun sendKey(keyCode: Int, down: Boolean) {
+        if (isNativeLoaded) nativeOnKey(keyCode, down)
+    }
+
     fun setButtonState(mask: Int, pressed: Boolean) {
         if (isNativeLoaded) nativeSetButtonState(mask, pressed)
     }
 
+    fun setLeftAxis(lx: Float, ly: Float) {
+        cachedLx = lx
+        cachedLy = ly
+        if (isNativeLoaded) nativeSetAxis(cachedLx, cachedLy, cachedRx, cachedRy)
+    }
+
+    fun setRightAxis(rx: Float, ry: Float) {
+        cachedRx = rx
+        cachedRy = ry
+        if (isNativeLoaded) nativeSetAxis(cachedLx, cachedLy, cachedRx, cachedRy)
+    }
+
     fun setAxis(lx: Float, ly: Float, rx: Float, ry: Float) {
+        cachedLx = lx
+        cachedLy = ly
+        cachedRx = rx
+        cachedRy = ry
         if (isNativeLoaded) nativeSetAxis(lx, ly, rx, ry)
+    }
+
+    fun clearLogs() {
+        _engineLogs.value = emptyList()
     }
 
     fun pollTelemetry(): EngineTelemetry {
@@ -206,6 +234,18 @@ class EngineBridge(context: Context) {
         _controlsLayout.value = MyRomInspector.parseControlsLayout(controlsJson)
     }
 
+    @Suppress("unused")
+    private fun onNativeOverlayConfig(overlayJson: String) {
+        _overlayConfig.value = MyRomInspector.parseOverlayConfig(overlayJson)
+    }
+
+    @Suppress("unused")
+    private fun onNativeEngineLog(line: String) {
+        val current = _engineLogs.value
+        val trimmed = if (current.size >= 90) current.drop(current.size - 89) else current
+        _engineLogs.value = trimmed + line
+    }
+
     // =========================================================================
     // Native C++20 JNI Declarations (matched in src/main/cpp/jni/jni_bridge.cpp)
     // =========================================================================
@@ -217,6 +257,7 @@ class EngineBridge(context: Context) {
     private external fun nativeSetPaused(paused: Boolean)
     private external fun nativeReloadScript()
     private external fun nativeOnTouch(pointerId: Int, action: Int, x: Float, y: Float)
+    private external fun nativeOnKey(keyCode: Int, down: Boolean)
     private external fun nativeSetButtonState(mask: Int, pressed: Boolean)
     private external fun nativeSetAxis(lx: Float, ly: Float, rx: Float, ry: Float)
     private external fun nativeDeliverNetResponse(requestId: Int, statusCode: Int, body: String, error: String)

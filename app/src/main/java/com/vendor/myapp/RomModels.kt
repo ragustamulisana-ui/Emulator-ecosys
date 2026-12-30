@@ -68,18 +68,41 @@ data class CustomHudButton(
     val mask: Int = GameButtonMask.A,
 )
 
+data class ControlSlotLayout(
+    val x: Float? = null,         // normalized 0.0..1.0 across safeDrawing width
+    val y: Float? = null,         // normalized 0.0..1.0 across safeDrawing height
+    val sizeDp: Float? = null,
+    val label: String? = null,
+    val visible: Boolean = true,
+)
+
+data class OverlayHudConfig(
+    val showStats: Boolean = true,
+    val statsCorner: String = "top_left", // "top_left" | "top_right" | "hidden"
+    val safeAreaPadding: Boolean = true,
+)
+
 data class VirtualControlsLayout(
     val showDpad: Boolean = true,
     val showAnalogStick: Boolean = false,
+    val showRightStick: Boolean = false,
+    val rightStickMode: String = "analog", // "analog" | "trackpad"
+    val rightStickX: Float? = null,
+    val rightStickY: Float? = null,
+    val rightStickSizeDp: Float = 112f,
     val showFaceButtons: Boolean = true,
     val showStartSelect: Boolean = true,
+    val autoHideOnGamepad: Boolean = false,
     val opacity: Float = 0.78f,
     val buttonLabels: Map<String, String> = mapOf(
         "A" to "A",
         "B" to "B",
         "X" to "X",
         "Y" to "Y",
+        "START" to "START",
+        "SELECT" to "SELECT",
     ),
+    val layoutSlots: Map<String, ControlSlotLayout> = emptyMap(),
     val customButtons: List<CustomHudButton> = emptyList(),
 )
 
