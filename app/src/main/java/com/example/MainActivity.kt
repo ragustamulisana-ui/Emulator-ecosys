@@ -3,11 +3,14 @@ package com.example
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -19,7 +22,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -28,7 +30,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -37,7 +38,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -47,6 +47,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -63,9 +64,6 @@ import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Vibration
-import androidx.compose.material.icons.outlined.Code
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -74,13 +72,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -91,8 +82,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -102,6 +93,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -153,21 +146,17 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class ConsoleTab(
-    val labelRes: Int,
-    val activeIcon: ImageVector,
-    val inactiveIcon: ImageVector,
-) {
-    GAMES(R.string.tab_games, Icons.Rounded.SportsEsports, Icons.Outlined.SportsEsports),
-    DEV(R.string.tab_dev, Icons.Rounded.Code, Icons.Outlined.Code),
-    SETTINGS(R.string.tab_settings, Icons.Rounded.Settings, Icons.Outlined.Settings),
+private enum class LauncherDestination {
+    LIBRARY,
+    DEV_TOOLS,
+    SETTINGS,
 }
 
 @Composable
 private fun ConsoleLauncherScreen() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var destination by remember { mutableStateOf(LauncherDestination.LIBRARY) }
 
     var romList by remember { mutableStateOf<List<SavedRomItem>>(emptyList()) }
     var settings by remember { mutableStateOf(RomLibraryStore.loadSettings(context)) }
@@ -176,19 +165,29 @@ private fun ConsoleLauncherScreen() {
     var devHeader by remember { mutableStateOf<MyRomHeaderInfo?>(null) }
     var isImporting by remember { mutableStateOf(false) }
 
+    if (destination != LauncherDestination.LIBRARY) {
+        BackHandler { destination = LauncherDestination.LIBRARY }
+    }
+
     fun seedDemoLibrary(forceRestore: Boolean = false) {
         scope.launch {
             val loaded = withContext(Dispatchers.IO) {
                 val devDir = MyRomInspector.ensureSampleDevProject(context)
                 val demoFile = File(context.filesDir, "roms/grassfield_demo.myrom")
-                if (forceRestore || !demoFile.exists()) {
+                val needsRepack = forceRestore || !demoFile.exists() ||
+                    MyRomInspector.inspect(demoFile).getOrNull()?.entries?.none {
+                        it.path.equals("cover.png", ignoreCase = true)
+                    } == true
+                if (needsRepack) {
                     MyRomInspector.packDirectoryToMyRom(devDir, demoFile, "grassfield_demo")
                 }
+
                 val saved = RomLibraryStore.loadRoms(context).toMutableList()
                 if (forceRestore || saved.isEmpty()) {
                     val hdr = MyRomInspector.inspect(demoFile).getOrNull()
                     if (hdr != null && saved.none { it.path == demoFile.absolutePath }) {
                         val meta = MyRomInspector.readManifestMeta(demoFile, hdr)
+                        val cover = MyRomInspector.extractCoverImage(context, demoFile, hdr, meta?.coverPath).orEmpty()
                         saved.add(
                             0,
                             SavedRomItem(
@@ -200,11 +199,13 @@ private fun ConsoleLauncherScreen() {
                                 sizeBytes = demoFile.length(),
                                 entryCount = hdr.entryCount,
                                 resolution = meta?.resolution ?: "960x540",
+                                coverPath = cover,
                             ),
                         )
                     }
                     if (saved.none { it.path == devDir.absolutePath }) {
                         val devMeta = MyRomInspector.readManifestMeta(devDir)
+                        val devCover = MyRomInspector.extractCoverImage(context, devDir, preferredCover = devMeta?.coverPath).orEmpty()
                         saved.add(
                             SavedRomItem(
                                 id = "dev_grassfield_demo",
@@ -215,13 +216,41 @@ private fun ConsoleLauncherScreen() {
                                 sizeBytes = devDir.walkTopDown().filter { it.isFile }.sumOf { it.length() },
                                 entryCount = devDir.walkTopDown().count { it.isFile },
                                 resolution = devMeta?.resolution ?: "960x540",
+                                coverPath = devCover,
                             ),
                         )
                     }
-                    RomLibraryStore.saveRoms(context, saved)
                 }
-                val firstPacked = saved.firstOrNull { !it.isDevMode }?.let { File(it.path) } ?: demoFile
-                Triple(devDir, saved.sortedByDescending { maxOf(it.lastPlayedMs, it.addedAtMs) }, MyRomInspector.inspect(firstPacked).getOrNull())
+
+                // Backfill / refresh cover art and manifest metadata for any existing library items
+                var changed = forceRestore || saved.isEmpty()
+                val refreshed = saved.map { item ->
+                    val f = File(item.path)
+                    val coverMissing = item.coverPath.isBlank() || !File(item.coverPath).exists()
+                    if (coverMissing && f.exists()) {
+                        val hdr = if (!item.isDevMode) MyRomInspector.inspect(f).getOrNull() else null
+                        val meta = MyRomInspector.readManifestMeta(f, hdr)
+                        val cover = MyRomInspector.extractCoverImage(context, f, hdr, meta?.coverPath).orEmpty()
+                        if (cover.isNotBlank() || (meta != null && meta.title != item.title)) {
+                            changed = true
+                            item.copy(
+                                title = if (item.isDevMode) item.title else (meta?.title ?: item.title),
+                                resolution = meta?.resolution ?: item.resolution,
+                                coverPath = cover.ifBlank { item.coverPath },
+                            )
+                        } else item
+                    } else item
+                }
+                if (changed) {
+                    RomLibraryStore.saveRoms(context, refreshed)
+                }
+
+                val firstPacked = refreshed.firstOrNull { !it.isDevMode }?.let { File(it.path) } ?: demoFile
+                Triple(
+                    devDir,
+                    refreshed.sortedByDescending { maxOf(it.lastPlayedMs, it.addedAtMs) },
+                    MyRomInspector.inspect(firstPacked).getOrNull(),
+                )
             }
             sampleDevDir = loaded.first
             romList = loaded.second
@@ -263,6 +292,7 @@ private fun ConsoleLauncherScreen() {
                     tempFile.copyTo(destFile, overwrite = true)
                     tempFile.delete()
                     val meta = MyRomInspector.readManifestMeta(destFile, hdr)
+                    val coverPath = MyRomInspector.extractCoverImage(context, destFile, hdr, meta?.coverPath).orEmpty()
                     val item = SavedRomItem(
                         id = meta?.romId ?: destFile.nameWithoutExtension,
                         title = meta?.title ?: destFile.nameWithoutExtension,
@@ -272,6 +302,7 @@ private fun ConsoleLauncherScreen() {
                         sizeBytes = destFile.length(),
                         entryCount = hdr.entryCount,
                         resolution = meta?.resolution ?: "960x540",
+                        coverPath = coverPath,
                     )
                     item to hdr
                 }
@@ -287,7 +318,89 @@ private fun ConsoleLauncherScreen() {
         }
     }
 
-    BoxWithConstraints(
+    // SAF zero-permission Dev folder picker: copies selected folder into private filesDir/dev_roms/<name>
+    val pickDevFolderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri: Uri? ->
+        if (treeUri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            isImporting = true
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
+                    val rootDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, rootDocId)
+                    val rawName = queryDisplayName(context, rootDocUri)
+                        ?.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                        ?.ifBlank { "dev_project" }
+                        ?: "dev_project_${System.currentTimeMillis()}"
+                    val destDir = File(context.filesDir, "dev_roms/$rawName")
+                    if (destDir.exists()) destDir.deleteRecursively()
+                    destDir.mkdirs()
+
+                    var copiedCount = 0
+                    fun copyDocTree(parentDocId: String, dst: File) {
+                        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
+                        context.contentResolver.query(
+                            childrenUri,
+                            arrayOf(
+                                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                                DocumentsContract.Document.COLUMN_MIME_TYPE,
+                            ),
+                            null,
+                            null,
+                            null,
+                        )?.use { cursor ->
+                            while (cursor.moveToNext()) {
+                                val docId = cursor.getString(0) ?: continue
+                                val name = cursor.getString(1) ?: continue
+                                val mime = cursor.getString(2).orEmpty()
+                                if (name.startsWith(".")) continue
+                                if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                                    val sub = File(dst, name).apply { mkdirs() }
+                                    copyDocTree(docId, sub)
+                                } else {
+                                    val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                                    context.contentResolver.openInputStream(docUri)?.use { input ->
+                                        File(dst, name).outputStream().use { out -> input.copyTo(out) }
+                                        copiedCount++
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    copyDocTree(rootDocId, destDir)
+                    require(File(destDir, "main.lua").isFile) {
+                        "Folder Dev harus berisi main.lua"
+                    }
+                    val meta = MyRomInspector.readManifestMeta(destDir)
+                    val cover = MyRomInspector.extractCoverImage(context, destDir, preferredCover = meta?.coverPath).orEmpty()
+                    val totalSize = destDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+                    SavedRomItem(
+                        id = "dev_${meta?.romId ?: rawName}",
+                        title = "${meta?.title ?: rawName} (Dev)",
+                        romId = meta?.romId ?: rawName,
+                        path = destDir.absolutePath,
+                        isDevMode = true,
+                        sizeBytes = totalSize,
+                        entryCount = copiedCount,
+                        resolution = meta?.resolution ?: "960x540",
+                        coverPath = cover,
+                    )
+                }
+            }
+            isImporting = false
+            result.onSuccess { item ->
+                romList = RomLibraryStore.upsertRom(context, item)
+                destination = LauncherDestination.LIBRARY
+                Toast.makeText(context, "Folder Dev dimuat: ${item.title}", Toast.LENGTH_SHORT).show()
+            }.onFailure { err ->
+                Toast.makeText(context, "Gagal memuat folder Dev: ${err.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(
@@ -298,62 +411,37 @@ private fun ConsoleLauncherScreen() {
                 )
             )
     ) {
-        val useRail = maxWidth >= 700.dp
-
-        if (useRail) {
-            Row(
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = Color.Transparent,
+            contentWindowInsets = WindowInsets.safeDrawing,
+            floatingActionButton = {
+                if (destination == LauncherDestination.LIBRARY) {
+                    FloatingActionButton(
+                        onClick = { pickRomLauncher.launch(arrayOf("*/*")) },
+                        containerColor = EmeraldPrimary,
+                        contentColor = EmeraldOnPrimary,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.testTag("fab_add_rom"),
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.cd_add_rom))
+                    }
+                }
+            },
+        ) { innerPadding ->
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(innerPadding)
             ) {
-                NavigationRail(
-                    containerColor = SlateSurface.copy(alpha = 0.92f),
-                    header = {
-                        Image(
-                            painter = painterResource(R.drawable.myrom_engine_icon_1798584915378),
-                            contentDescription = stringResource(R.string.cd_engine_icon),
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .padding(top = 8.dp, bottom = 12.dp)
-                                .size(42.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .border(1.dp, EmeraldPrimary.copy(alpha = 0.45f), RoundedCornerShape(12.dp)),
-                        )
-                    },
-                ) {
-                    ConsoleTab.entries.forEachIndexed { idx, tab ->
-                        val selected = selectedTab == idx
-                        NavigationRailItem(
-                            selected = selected,
-                            onClick = { selectedTab = idx },
-                            icon = {
-                                Icon(
-                                    imageVector = if (selected) tab.activeIcon else tab.inactiveIcon,
-                                    contentDescription = stringResource(tab.labelRes),
-                                )
-                            },
-                            label = { Text(stringResource(tab.labelRes), fontSize = 11.sp, maxLines = 1) },
-                            colors = NavigationRailItemDefaults.colors(
-                                selectedIconColor = EmeraldPrimary,
-                                selectedTextColor = EmeraldPrimary,
-                                indicatorColor = EmeraldContainer,
-                                unselectedIconColor = TextSecondary,
-                                unselectedTextColor = TextSecondary,
-                            ),
-                            modifier = Modifier.testTag("tab_${tab.name.lowercase()}"),
-                        )
-                    }
-                }
-
-                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    ConsoleTabBody(
-                        selectedTab = ConsoleTab.entries[selectedTab],
+                when (destination) {
+                    LauncherDestination.LIBRARY -> GamesLibraryScreen(
                         romList = romList,
-                        settings = settings,
-                        sampleDevDir = sampleDevDir,
-                        devHeader = devHeader,
                         isImporting = isImporting,
                         onAddRom = { pickRomLauncher.launch(arrayOf("*/*")) },
+                        onOpenDevTools = { destination = LauncherDestination.DEV_TOOLS },
+                        onOpenSettings = { destination = LauncherDestination.SETTINGS },
+                        onRestoreDemo = { seedDemoLibrary(true) },
                         onLaunchRom = ::launchRom,
                         onInspectRom = { item ->
                             if (!item.isDevMode) {
@@ -367,94 +455,37 @@ private fun ConsoleLauncherScreen() {
                         },
                         onRemoveRom = { item ->
                             romList = RomLibraryStore.removeRom(context, item, deleteFile = !item.isDevMode)
-                        },
-                        onUpdateSettings = { updated ->
-                            settings = updated
-                            RomLibraryStore.saveSettings(context, updated)
-                        },
-                        onRestoreDemo = { seedDemoLibrary(true) },
-                        onClearCache = {
-                            context.cacheDir.deleteRecursively()
-                            Toast.makeText(context, "Cache dibersihkan", Toast.LENGTH_SHORT).show()
                         },
                     )
-                }
-            }
-        } else {
-            Scaffold(
-                modifier = Modifier.fillMaxSize(),
-                containerColor = Color.Transparent,
-                contentWindowInsets = WindowInsets.safeDrawing,
-                floatingActionButton = {
-                    if (ConsoleTab.entries[selectedTab] == ConsoleTab.GAMES) {
-                        FloatingActionButton(
-                            onClick = { pickRomLauncher.launch(arrayOf("*/*")) },
-                            containerColor = EmeraldPrimary,
-                            contentColor = EmeraldOnPrimary,
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.testTag("fab_add_rom"),
-                        ) {
-                            Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.cd_add_rom))
-                        }
-                    }
-                },
-                bottomBar = {
-                    NavigationBar(
-                        containerColor = SlateSurface.copy(alpha = 0.96f),
-                        tonalElevation = 0.dp,
-                    ) {
-                        ConsoleTab.entries.forEachIndexed { idx, tab ->
-                            val selected = selectedTab == idx
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { selectedTab = idx },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) tab.activeIcon else tab.inactiveIcon,
-                                        contentDescription = stringResource(tab.labelRes),
-                                    )
-                                },
-                                label = { Text(stringResource(tab.labelRes), fontSize = 12.sp, maxLines = 1) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = EmeraldPrimary,
-                                    selectedTextColor = EmeraldPrimary,
-                                    indicatorColor = EmeraldContainer,
-                                    unselectedIconColor = TextSecondary,
-                                    unselectedTextColor = TextSecondary,
-                                ),
-                                modifier = Modifier.testTag("tab_${tab.name.lowercase()}"),
-                            )
-                        }
-                    }
-                },
-            ) { innerPadding ->
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding)
-                ) {
-                    ConsoleTabBody(
-                        selectedTab = ConsoleTab.entries[selectedTab],
-                        romList = romList,
-                        settings = settings,
+
+                    LauncherDestination.DEV_TOOLS -> DevToolsScreen(
                         sampleDevDir = sampleDevDir,
                         devHeader = devHeader,
-                        isImporting = isImporting,
+                        onBack = { destination = LauncherDestination.LIBRARY },
                         onAddRom = { pickRomLauncher.launch(arrayOf("*/*")) },
-                        onLaunchRom = ::launchRom,
-                        onInspectRom = { item ->
-                            if (!item.isDevMode) {
-                                MyRomInspector.inspect(File(item.path)).onSuccess { hdr ->
-                                    inspectedRom = item to hdr
-                                    devHeader = hdr
-                                }
-                            } else {
-                                Toast.makeText(context, "Folder Dev Mode: ${item.path}", Toast.LENGTH_SHORT).show()
+                        onPickDevFolder = { pickDevFolderLauncher.launch(null) },
+                        onLaunchDev = {
+                            sampleDevDir?.let { d ->
+                                launchRom(
+                                    SavedRomItem(
+                                        id = "dev_grassfield_demo",
+                                        title = "Instanced Grass Demo (Dev)",
+                                        romId = "grassfield_demo",
+                                        path = d.absolutePath,
+                                        isDevMode = true,
+                                        sizeBytes = 0L,
+                                        entryCount = 0,
+                                        resolution = "960x540",
+                                    )
+                                )
                             }
                         },
-                        onRemoveRom = { item ->
-                            romList = RomLibraryStore.removeRom(context, item, deleteFile = !item.isDevMode)
-                        },
+                    )
+
+                    LauncherDestination.SETTINGS -> SettingsScreen(
+                        settings = settings,
+                        romList = romList,
+                        onBack = { destination = LauncherDestination.LIBRARY },
                         onUpdateSettings = { updated ->
                             settings = updated
                             RomLibraryStore.saveSettings(context, updated)
@@ -484,75 +515,19 @@ private fun ConsoleLauncherScreen() {
 }
 
 @Composable
-private fun ConsoleTabBody(
-    selectedTab: ConsoleTab,
-    romList: List<SavedRomItem>,
-    settings: EngineSettings,
-    sampleDevDir: File?,
-    devHeader: MyRomHeaderInfo?,
-    isImporting: Boolean,
-    onAddRom: () -> Unit,
-    onLaunchRom: (SavedRomItem) -> Unit,
-    onInspectRom: (SavedRomItem) -> Unit,
-    onRemoveRom: (SavedRomItem) -> Unit,
-    onUpdateSettings: (EngineSettings) -> Unit,
-    onRestoreDemo: () -> Unit,
-    onClearCache: () -> Unit,
-) {
-    when (selectedTab) {
-        ConsoleTab.GAMES -> GamesLibraryTab(
-            romList = romList,
-            isImporting = isImporting,
-            onAddRom = onAddRom,
-            onLaunchRom = onLaunchRom,
-            onInspectRom = onInspectRom,
-            onRemoveRom = onRemoveRom,
-            onRestoreDemo = onRestoreDemo,
-        )
-
-        ConsoleTab.DEV -> DevToolsTab(
-            sampleDevDir = sampleDevDir,
-            devHeader = devHeader,
-            onAddRom = onAddRom,
-            onLaunchDev = {
-                sampleDevDir?.let { d ->
-                    onLaunchRom(
-                        SavedRomItem(
-                            id = "dev_grassfield_demo",
-                            title = "Instanced Grass Demo (Dev)",
-                            romId = "grassfield_demo",
-                            path = d.absolutePath,
-                            isDevMode = true,
-                            sizeBytes = 0L,
-                            entryCount = 0,
-                            resolution = "960x540",
-                        )
-                    )
-                }
-            },
-        )
-
-        ConsoleTab.SETTINGS -> SettingsTab(
-            settings = settings,
-            romList = romList,
-            onUpdateSettings = onUpdateSettings,
-            onRestoreDemo = onRestoreDemo,
-            onClearCache = onClearCache,
-        )
-    }
-}
-
-@Composable
-private fun GamesLibraryTab(
+private fun GamesLibraryScreen(
     romList: List<SavedRomItem>,
     isImporting: Boolean,
     onAddRom: () -> Unit,
+    onOpenDevTools: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onRestoreDemo: () -> Unit,
     onLaunchRom: (SavedRomItem) -> Unit,
     onInspectRom: (SavedRomItem) -> Unit,
     onRemoveRom: (SavedRomItem) -> Unit,
-    onRestoreDemo: () -> Unit,
 ) {
     val featured = romList.firstOrNull()
+    var overflowExpanded by remember { mutableStateOf(false) }
 
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = 156.dp),
@@ -561,7 +536,7 @@ private fun GamesLibraryTab(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // Minimal PSP-style top header bar
+        // Clean console header bar with 3-dot overflow menu (Dev Mode & Pengaturan)
         item(span = { GridItemSpan(maxLineSpan) }) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -569,6 +544,7 @@ private fun GamesLibraryTab(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Row(
+                    modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -588,25 +564,74 @@ private fun GamesLibraryTab(
                             fontSize = 19.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = if (isImporting) "Mengimpor .myrom..." else "${romList.size} game tersedia",
+                            text = if (isImporting) "Mengimpor..." else "${romList.size} game tersedia",
                             color = if (isImporting) EmeraldPrimary else TextSecondary,
                             fontSize = 12.sp,
                             maxLines = 1,
                         )
                     }
                 }
-                OutlinedButton(
-                    onClick = onAddRom,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                    modifier = Modifier
-                        .height(48.dp)
-                        .testTag("pick_external_myrom_button"),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, tint = EmeraldPrimary, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Tambah", color = EmeraldPrimary, fontSize = 12.sp, maxLines = 1)
+                    OutlinedButton(
+                        onClick = onAddRom,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("pick_external_myrom_button"),
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, tint = EmeraldPrimary, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Tambah", color = EmeraldPrimary, fontSize = 12.sp, maxLines = 1)
+                    }
+                    Box {
+                        IconButton(
+                            onClick = { overflowExpanded = true },
+                            modifier = Modifier.testTag("main_overflow_menu_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MoreVert,
+                                contentDescription = stringResource(R.string.cd_more_options),
+                                tint = TextPrimary,
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = overflowExpanded,
+                            onDismissRequest = { overflowExpanded = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.menu_dev_mode)) },
+                                leadingIcon = { Icon(Icons.Rounded.Code, null, tint = AmberTertiary) },
+                                onClick = {
+                                    overflowExpanded = false
+                                    onOpenDevTools()
+                                },
+                                modifier = Modifier.testTag("menu_item_dev_mode"),
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.menu_settings)) },
+                                leadingIcon = { Icon(Icons.Rounded.Settings, null, tint = CyanSecondary) },
+                                onClick = {
+                                    overflowExpanded = false
+                                    onOpenSettings()
+                                },
+                                modifier = Modifier.testTag("menu_item_settings"),
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.menu_restore_demo)) },
+                                leadingIcon = { Icon(Icons.Rounded.Refresh, null, tint = EmeraldPrimary) },
+                                onClick = {
+                                    overflowExpanded = false
+                                    onRestoreDemo()
+                                },
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -670,8 +695,27 @@ private fun GamesLibraryTab(
 }
 
 @Composable
+private fun rememberRomCoverBitmap(coverPath: String): ImageBitmap? {
+    val bmp by produceState<ImageBitmap?>(initialValue = null, coverPath) {
+        value = if (coverPath.isBlank()) {
+            null
+        } else {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val f = File(coverPath)
+                    if (f.isFile) BitmapFactory.decodeFile(f.absolutePath)?.asImageBitmap() else null
+                }.getOrNull()
+            }
+        }
+    }
+    return bmp
+}
+
+@Composable
 private fun FeaturedRomBanner(item: SavedRomItem, onPlay: () -> Unit) {
     val palette = romPaletteFor(item.romId.ifBlank { item.title })
+    val coverBitmap = rememberRomCoverBitmap(item.coverPath)
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -683,31 +727,64 @@ private fun FeaturedRomBanner(item: SavedRomItem, onPlay: () -> Unit) {
             .clickable(onClick = onPlay)
             .testTag("featured_rom_banner")
     ) {
-        // Subtle geometric console decoration
-        Canvas(modifier = Modifier.matchParentSize()) {
-            drawCircle(
-                color = Color.White.copy(alpha = 0.06f),
-                radius = size.height * 0.85f,
-                center = Offset(size.width * 0.92f, size.height * 0.18f),
+        if (coverBitmap != null) {
+            Image(
+                bitmap = coverBitmap,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alpha = 0.24f,
+                modifier = Modifier.matchParentSize(),
             )
-            drawCircle(
-                color = Color.White.copy(alpha = 0.04f),
-                radius = size.height * 0.45f,
-                center = Offset(size.width * 0.78f, size.height * 0.95f),
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(
+                                SlateSurface.copy(alpha = 0.90f),
+                                palette.second.copy(alpha = 0.72f),
+                                SlateSurfaceHigh.copy(alpha = 0.92f),
+                            )
+                        )
+                    )
             )
+        } else {
+            Canvas(modifier = Modifier.matchParentSize()) {
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.06f),
+                    radius = size.height * 0.85f,
+                    center = Offset(size.width * 0.92f, size.height * 0.18f),
+                )
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.04f),
+                    radius = size.height * 0.45f,
+                    center = Offset(size.width * 0.78f, size.height * 0.95f),
+                )
+            }
         }
 
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(18.dp),
+                .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (coverBitmap != null) {
+                Image(
+                    bitmap = coverBitmap,
+                    contentDescription = item.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(width = 76.dp, height = 56.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .border(1.dp, EmeraldPrimary.copy(alpha = 0.45f), RoundedCornerShape(12.dp)),
+                )
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Surface(
                     shape = RoundedCornerShape(6.dp),
-                    color = Color.Black.copy(alpha = 0.32f),
+                    color = Color.Black.copy(alpha = 0.36f),
                 ) {
                     Text(
                         text = if (item.isDevMode) "DEV MODE · TERAKHIR" else "MYROM1 · TERAKHIR",
@@ -721,7 +798,7 @@ private fun FeaturedRomBanner(item: SavedRomItem, onPlay: () -> Unit) {
                 Text(
                     text = item.title,
                     color = Color.White,
-                    fontSize = 20.sp,
+                    fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -739,7 +816,7 @@ private fun FeaturedRomBanner(item: SavedRomItem, onPlay: () -> Unit) {
                 onClick = onPlay,
                 colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary, contentColor = EmeraldOnPrimary),
                 shape = RoundedCornerShape(14.dp),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                 modifier = Modifier.testTag("launch_myrom_button"),
             ) {
                 Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
@@ -758,6 +835,7 @@ private fun RomCartridgeTile(
     onRemove: () -> Unit,
 ) {
     val palette = romPaletteFor(item.romId.ifBlank { item.title })
+    val coverBitmap = rememberRomCoverBitmap(item.coverPath)
     var menuExpanded by remember { mutableStateOf(false) }
 
     Surface(
@@ -771,31 +849,53 @@ private fun RomCartridgeTile(
             .testTag("rom_tile_${item.id.lowercase().take(16)}"),
     ) {
         Column {
-            // Stylized handheld cover artwork
+            // ROM cover artwork (extracted from rom.json "cover"/"icon" or cover.png/icon.png) with fallback
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(16f / 10f)
                     .background(Brush.linearGradient(listOf(palette.first, palette.second))),
             ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    drawCircle(
-                        color = Color.White.copy(alpha = 0.08f),
-                        radius = size.minDimension * 0.65f,
-                        center = Offset(size.width * 0.85f, size.height * 0.25f),
+                if (coverBitmap != null) {
+                    Image(
+                        bitmap = coverBitmap,
+                        contentDescription = item.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color.Black.copy(alpha = 0.16f),
+                                        Color.Transparent,
+                                        Color.Black.copy(alpha = 0.36f),
+                                    )
+                                )
+                            )
+                    )
+                } else {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        drawCircle(
+                            color = Color.White.copy(alpha = 0.08f),
+                            radius = size.minDimension * 0.65f,
+                            center = Offset(size.width * 0.85f, size.height * 0.25f),
+                        )
+                    }
+                    Text(
+                        text = item.title.take(2).uppercase(),
+                        color = Color.White.copy(alpha = 0.26f),
+                        fontSize = 38.sp,
+                        fontWeight = FontWeight.Black,
+                        fontFamily = FontFamily.Monospace,
+                        modifier = Modifier.align(Alignment.Center),
                     )
                 }
-                Text(
-                    text = item.title.take(2).uppercase(),
-                    color = Color.White.copy(alpha = 0.26f),
-                    fontSize = 38.sp,
-                    fontWeight = FontWeight.Black,
-                    fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.align(Alignment.Center),
-                )
                 Surface(
                     shape = RoundedCornerShape(6.dp),
-                    color = Color.Black.copy(alpha = 0.45f),
+                    color = Color.Black.copy(alpha = 0.55f),
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(8.dp),
@@ -815,7 +915,7 @@ private fun RomCartridgeTile(
                         .padding(8.dp)
                         .size(30.dp)
                         .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.5f)),
+                        .background(Color.Black.copy(alpha = 0.58f)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -933,12 +1033,40 @@ private fun EmptyLibraryCard(onAddRom: () -> Unit, onRestoreDemo: () -> Unit) {
     }
 }
 
+@Composable
+private fun SubScreenTopBar(title: String, subtitle: String, onBack: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        IconButton(
+            onClick = onBack,
+            modifier = Modifier.testTag("subscreen_back_button"),
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                contentDescription = stringResource(R.string.cd_back),
+                tint = TextPrimary,
+            )
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text(subtitle, color = TextSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DevToolsTab(
+private fun DevToolsScreen(
     sampleDevDir: File?,
     devHeader: MyRomHeaderInfo?,
+    onBack: () -> Unit,
     onAddRom: () -> Unit,
+    onPickDevFolder: () -> Unit,
     onLaunchDev: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -957,8 +1085,11 @@ private fun DevToolsTab(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item {
-            Text("Developer Tools", color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Text("Jalankan folder mentah, inspeksi TOC MYROM1, dan integrasi vendor.", color = TextSecondary, fontSize = 12.sp)
+            SubScreenTopBar(
+                title = stringResource(R.string.menu_dev_mode),
+                subtitle = "Jalankan folder mentah, inspeksi TOC MYROM1, & integrasi.",
+                onBack = onBack,
+            )
         }
         item {
             Surface(
@@ -971,28 +1102,38 @@ private fun DevToolsTab(
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Mode Pengembang", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     Text(
-                        "Jalankan proyek mentah (main.lua + rom.json) dengan reload cepat dan overlay error Lua di layar tanpa Force Close.",
+                        "Jalankan folder mentah (main.lua + rom.json + cover.png) dengan reload cepat dan overlay error Lua di layar tanpa Force Close.",
                         color = TextSecondary,
                         fontSize = 12.sp,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(
+                            onClick = onPickDevFolder,
+                            colors = ButtonDefaults.buttonColors(containerColor = AmberTertiary),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("pick_dev_folder_button"),
+                        ) {
+                            Icon(Icons.Rounded.FolderOpen, null, tint = Color(0xFF1F1600), modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Muat Folder", color = Color(0xFF1F1600), fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                        OutlinedButton(
                             onClick = onLaunchDev,
                             enabled = sampleDevDir != null,
-                            colors = ButtonDefaults.buttonColors(containerColor = AmberTertiary),
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("launch_dev_button"),
                         ) {
-                            Icon(Icons.Rounded.FolderOpen, null, tint = Color(0xFF1F1600), modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Buka Dev Mode", color = Color(0xFF1F1600), fontWeight = FontWeight.Bold, maxLines = 1)
-                        }
-                        OutlinedButton(onClick = onAddRom, modifier = Modifier.weight(1f)) {
-                            Icon(Icons.Rounded.Add, null, tint = CyanSecondary, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.PlayArrow, null, tint = EmeraldPrimary, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Tes .myrom", color = CyanSecondary, maxLines = 1)
+                            Text("Demo Dev", color = EmeraldPrimary, maxLines = 1)
                         }
+                    }
+                    OutlinedButton(onClick = onAddRom, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Rounded.Add, null, tint = CyanSecondary, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Tes & Inspeksi File .myrom", color = CyanSecondary, maxLines = 1)
                     }
                 }
             }
@@ -1074,9 +1215,10 @@ private fun DevToolsTab(
 }
 
 @Composable
-private fun SettingsTab(
+private fun SettingsScreen(
     settings: EngineSettings,
     romList: List<SavedRomItem>,
+    onBack: () -> Unit,
     onUpdateSettings: (EngineSettings) -> Unit,
     onRestoreDemo: () -> Unit,
     onClearCache: () -> Unit,
@@ -1091,8 +1233,11 @@ private fun SettingsTab(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Text("Pengaturan", color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Text("Preferensi kontrol, tampilan runtime, dan pustaka ROM.", color = TextSecondary, fontSize = 12.sp)
+            SubScreenTopBar(
+                title = stringResource(R.string.menu_settings),
+                subtitle = "Preferensi kontrol, tampilan runtime, dan pustaka ROM.",
+                onBack = onBack,
+            )
         }
 
         item {
@@ -1156,10 +1301,10 @@ private fun SettingsTab(
         item {
             SettingsSectionCard("Tentang Engine") {
                 InfoRow("Native Runtime", if (EngineBridge.isNativeLoaded) "libmyengine.so Aktif" else "Preview Mode (tanpa .so)")
-                InfoRow("Arsitektur", "ARM64 (arm64-v8a) · minSdk 26")
-                InfoRow("Grafis", "OpenGL ES 3.0 · 3-Pass FBO + CAS + LUT")
+                InfoRow("Arsitektur", "ARM64 (arm64-v8a) · ASIMD/NEON")
+                InfoRow("Grafis", "GLES 3.0/3.2 (GE8320) · CAS + LUT")
                 InfoRow("Skrip", "LuaJIT 2.1 GC64 + FFI Instancing")
-                InfoRow("Audio & Model", "miniaudio stream · cgltf GLB · KTX ETC2/ASTC")
+                InfoRow("Audio & Model", "miniaudio · cgltf GLB · KTX ETC2/ASTC")
             }
         }
     }

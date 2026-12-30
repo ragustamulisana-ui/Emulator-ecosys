@@ -25,9 +25,11 @@ public:
     bool Init(const MyRomVfs* vfs);
     void Shutdown();
     void SetPaused(bool paused);
+    void Update(float dt);
 
     // BGM streaming from offset inside .myrom (uncompressed) or Dev Mode file path
     bool PlayBgm(const std::string& rel_path, bool loop = true, float volume = 0.8f);
+    bool CrossfadeBgm(const std::string& rel_path, float duration_sec = 1.0f, bool loop = true, float volume = 0.8f);
     void StopBgm();
     void PauseBgm(bool paused);
     void SetBgmVolume(float volume);

@@ -57,11 +57,13 @@ layout(location = 6) in vec4 iRow3;
 layout(location = 7) in vec4 iColor;
 
 uniform mat4 uViewProj;
+uniform mat4 uLightViewProj;
 
 out vec3 vNormal;
 out vec2 vUv;
 out vec4 vColor;
 out float vViewDist;
+out vec4 vLightClipPos;
 
 void main() {
     mat4 model = mat4(iRow0, iRow1, iRow2, iRow3);
@@ -71,6 +73,7 @@ void main() {
     vColor = iColor * aColor;
     vec4 clipPos = uViewProj * worldPos;
     vViewDist = clipPos.w;
+    vLightClipPos = uLightViewProj * worldPos;
     gl_Position = clipPos;
 }
 )";
@@ -81,14 +84,34 @@ in vec3 vNormal;
 in vec2 vUv;
 in vec4 vColor;
 in float vViewDist;
+in vec4 vLightClipPos;
 
 uniform sampler2D uTex;
+uniform sampler2D uShadowMap;
 uniform vec3 uLightDir;
 uniform vec3 uFogColor;
 uniform vec2 uFogRange;   // (start, end); disabled when end <= start
 uniform float uAlphaCutout;
+uniform int uShadowsEnabled;
+uniform vec2 uShadowTexel;
 
 out vec4 fragColor;
+
+float calcShadow(vec4 lightClip, float ndl) {
+    vec3 proj = lightClip.xyz / max(lightClip.w, 0.0001);
+    proj = proj * 0.5 + 0.5;
+    if (proj.x < 0.002 || proj.x > 0.998 || proj.y < 0.002 || proj.y > 0.998 || proj.z > 1.0) {
+        return 1.0;
+    }
+    float bias = max(0.004 * (1.0 - ndl), 0.0012);
+    float refZ = proj.z - bias;
+    float s = 0.0;
+    s += (refZ <= texture(uShadowMap, proj.xy + vec2(-uShadowTexel.x, -uShadowTexel.y)).r) ? 1.0 : 0.0;
+    s += (refZ <= texture(uShadowMap, proj.xy + vec2( uShadowTexel.x, -uShadowTexel.y)).r) ? 1.0 : 0.0;
+    s += (refZ <= texture(uShadowMap, proj.xy + vec2(-uShadowTexel.x,  uShadowTexel.y)).r) ? 1.0 : 0.0;
+    s += (refZ <= texture(uShadowMap, proj.xy + vec2( uShadowTexel.x,  uShadowTexel.y)).r) ? 1.0 : 0.0;
+    return s * 0.25;
+}
 
 void main() {
     vec4 albedo = texture(uTex, vUv) * vColor;
@@ -97,13 +120,51 @@ void main() {
     }
     vec3 n = normalize(vNormal);
     float ndl = max(dot(n, normalize(uLightDir)), 0.0);
-    float lit = 0.30 + 0.70 * ndl;
+    float shadow = (uShadowsEnabled == 1 && ndl > 0.001) ? calcShadow(vLightClipPos, ndl) : 1.0;
+    float lit = 0.30 + 0.70 * ndl * mix(0.28, 1.0, shadow);
     vec3 rgb = albedo.rgb * lit;
     if (uFogRange.y > uFogRange.x) {
         float f = clamp((vViewDist - uFogRange.x) / (uFogRange.y - uFogRange.x), 0.0, 1.0);
         rgb = mix(rgb, uFogColor, f);
     }
     fragColor = vec4(rgb, albedo.a);
+}
+)";
+
+// -----------------------------------------------------------------------------
+// Pass 0: Lightweight Directional Sun Shadow Depth Pass
+// -----------------------------------------------------------------------------
+inline constexpr const char* kShadowVert = R"(#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+layout(location = 2) in vec2 aUv;
+layout(location = 3) in vec4 iRow0;
+layout(location = 4) in vec4 iRow1;
+layout(location = 5) in vec4 iRow2;
+layout(location = 6) in vec4 iRow3;
+
+uniform mat4 uLightViewProj;
+out vec2 vUv;
+
+void main() {
+    mat4 model = mat4(iRow0, iRow1, iRow2, iRow3);
+    vUv = aUv;
+    gl_Position = uLightViewProj * (model * vec4(aPos, 1.0));
+}
+)";
+
+inline constexpr const char* kShadowFrag = R"(#version 300 es
+precision mediump float;
+in vec2 vUv;
+uniform sampler2D uTex;
+uniform float uAlphaCutout;
+out vec4 fragColor;
+
+void main() {
+    if (uAlphaCutout > 0.0 && texture(uTex, vUv).a < uAlphaCutout) {
+        discard;
+    }
+    fragColor = vec4(1.0);
 }
 )";
 

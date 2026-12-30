@@ -13,9 +13,11 @@
     <string name="action_copied">Disalin</string>
     <string name="toast_error_copied">Log error berhasil disalin</string>
     <string name="tab_games">Game</string>
-    <string name="tab_dev">Dev</string>
-    <string name="tab_settings">Pengaturan</string>
-    <string name="cd_back">Navigate back</string>
+    <string name="menu_dev_mode">Mode Dev</string>
+    <string name="menu_settings">Pengaturan</string>
+    <string name="menu_restore_demo">Pulihkan Demo</string>
+    <string name="cd_back">Kembali</string>
+    <string name="cd_more_options">Menu lainnya</string>
     <string name="cd_engine_icon">MyRom Engine emblem</string>
     <string name="cd_add_rom">Tambah file .myrom ke daftar</string>
     <string name="cd_launch_rom">Jalankan game ROM</string>
@@ -30,6 +32,7 @@
     <string name="action_clear_logs">Clear</string>
     <string name="action_copy_logs">Copy</string>
     <string name="toast_logs_copied">Console log disalin</string>
+    <string name="cd_close_dialog">Tutup dialog</string>
     <string name="cd_dpad_up">D-Pad Up</string>
     <string name="cd_dpad_down">D-Pad Down</string>
     <string name="cd_dpad_left">D-Pad Left</string>

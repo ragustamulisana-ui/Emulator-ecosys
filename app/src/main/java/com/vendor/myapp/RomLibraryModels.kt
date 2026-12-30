@@ -14,6 +14,7 @@ data class SavedRomItem(
     val sizeBytes: Long,
     val entryCount: Int,
     val resolution: String,
+    val coverPath: String = "",
     val lastPlayedMs: Long = 0L,
     val addedAtMs: Long = System.currentTimeMillis(),
 )
@@ -53,6 +54,7 @@ object RomLibraryStore {
                             sizeBytes = o.optLong("size_bytes", 0L),
                             entryCount = o.optInt("entry_count", 0),
                             resolution = o.optString("resolution", "960x540"),
+                            coverPath = o.optString("cover_path", ""),
                             lastPlayedMs = o.optLong("last_played_ms", 0L),
                             addedAtMs = o.optLong("added_at_ms", 0L),
                         )
@@ -75,6 +77,7 @@ object RomLibraryStore {
                     put("size_bytes", item.sizeBytes)
                     put("entry_count", item.entryCount)
                     put("resolution", item.resolution)
+                    put("cover_path", item.coverPath)
                     put("last_played_ms", item.lastPlayedMs)
                     put("added_at_ms", item.addedAtMs)
                 }
@@ -102,6 +105,15 @@ object RomLibraryStore {
     fun removeRom(context: Context, item: SavedRomItem, deleteFile: Boolean = false): List<SavedRomItem> {
         val updated = loadRoms(context).filterNot { it.path == item.path }
         saveRoms(context, updated)
+        if (item.coverPath.isNotBlank()) {
+            runCatching {
+                val cf = File(item.coverPath)
+                val coversDir = File(context.filesDir, "rom_covers").canonicalPath
+                if (cf.exists() && cf.isFile && cf.canonicalPath.startsWith(coversDir)) {
+                    cf.delete()
+                }
+            }
+        }
         if (deleteFile) {
             runCatching {
                 val f = File(item.path)

@@ -22,11 +22,15 @@ bool EngineCore::Start(const std::string& rom_path, bool is_dev_mode, const Host
     callbacks_ = callbacks;
 
     std::string err;
-    if (!vfs_.Open(rom_path_, is_dev_mode_, err)) {
-        last_error_ = err;
-        if (callbacks_.on_lua_error) callbacks_.on_lua_error(err);
-        LOGE("VFS open failed: %s", err.c_str());
-        return false;
+    {
+        std::lock_guard<std::mutex> vlock(vfs_mutex_);
+        if (!vfs_.Open(rom_path_, is_dev_mode_, err)) {
+            last_error_ = err;
+            if (callbacks_.on_lua_error) callbacks_.on_lua_error(err);
+            LOGE("VFS open failed: %s", err.c_str());
+            return false;
+        }
+        vfs_ready_.store(true);
     }
 
     // Parse rom.json (optional in Dev Mode; falls back to PowerVR GE8320 960x540 defaults)
@@ -63,7 +67,11 @@ void EngineCore::Stop() {
         render_thread_.join();
     }
     audio_.Shutdown();
-    vfs_.Close();
+    {
+        std::lock_guard<std::mutex> vlock(vfs_mutex_);
+        vfs_ready_.store(false);
+        vfs_.Close();
+    }
 }
 
 void EngineCore::SetSurface(ANativeWindow* window, uint32_t width, uint32_t height) {
@@ -223,6 +231,12 @@ std::string EngineCore::GetLastError() const {
     return last_error_;
 }
 
+bool EngineCore::ReadAssetBytes(const std::string& rel_path, std::vector<uint8_t>& out_bytes) const {
+    std::lock_guard<std::mutex> vlock(vfs_mutex_);
+    if (!vfs_ready_.load()) return false;
+    return vfs_.ReadAsset(rel_path, out_bytes, nullptr);
+}
+
 bool EngineCore::InitEgl(ANativeWindow* window) {
     egl_display_ = eglGetDisplay(EGL_DEFAULT_DISPLAY);
     if (egl_display_ == EGL_NO_DISPLAY) return false;
@@ -352,6 +366,7 @@ void EngineCore::RenderLoop() {
         }
 
         if (reload_requested_.exchange(false)) {
+            if (callbacks_.on_ui_event) callbacks_.on_ui_event("reset", "{}");
             lua_.ClearError();
             lua_.Shutdown();
             lua_.Init(&vfs_, &renderer_, &audio_, manifest_.rom_id, callbacks_);
@@ -388,10 +403,21 @@ void EngineCore::RenderLoop() {
         for (const auto& k : keys_batch) {
             lua_.CallOnKey(k.first, k.second);
         }
+        audio_.Update(dt);
         lua_.CallUpdate(dt);
         lua_.AdvanceInputFrame();
 
-        // --- 3-Pass OpenGL ES 3.0 Pipeline ---
+        // --- 4-Pass OpenGL ES 3.0 Pipeline ---
+        if (renderer_.ShadowsEnabled()) {
+            renderer_.BeginShadowPass();
+            if (lua_.HasGlobalFunction("on_draw_shadow")) {
+                lua_.CallDrawShadow();
+            } else {
+                renderer_.ReplayShadowCasters();
+            }
+            renderer_.EndShadowPass();
+        }
+
         renderer_.BeginMainPass(0.04f, 0.07f, 0.10f, 1.0f);
         lua_.CallDrawMain();
         renderer_.EndMainPass();       // Calls glInvalidateFramebuffer() on depth/stencil

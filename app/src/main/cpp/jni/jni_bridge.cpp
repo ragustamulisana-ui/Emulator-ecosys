@@ -5,6 +5,7 @@
 #include <jni.h>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -20,6 +21,7 @@ jmethodID g_mid_on_http_request = nullptr;
 jmethodID g_mid_on_controls_layout = nullptr;
 jmethodID g_mid_on_overlay_config = nullptr;
 jmethodID g_mid_on_engine_log = nullptr;
+jmethodID g_mid_on_ui_event = nullptr;
 
 class ScopedJniEnv {
 public:
@@ -75,6 +77,7 @@ Java_com_vendor_myapp_EngineBridge_nativeStart(
     g_mid_on_controls_layout = env->GetMethodID(cls, "onNativeControlsLayout", "(Ljava/lang/String;)V");
     g_mid_on_overlay_config  = env->GetMethodID(cls, "onNativeOverlayConfig", "(Ljava/lang/String;)V");
     g_mid_on_engine_log      = env->GetMethodID(cls, "onNativeEngineLog", "(Ljava/lang/String;)V");
+    g_mid_on_ui_event        = env->GetMethodID(cls, "onNativeUiEvent", "(Ljava/lang/String;Ljava/lang/String;)V");
 
     myengine::HostCallbacks cb;
     cb.on_lua_error = [](const std::string& err) {
@@ -146,6 +149,15 @@ Java_com_vendor_myapp_EngineBridge_nativeStart(
         jstring s = j.get()->NewStringUTF(line.c_str());
         j.get()->CallVoidMethod(g_bridge_global, g_mid_on_engine_log, s);
         j.get()->DeleteLocalRef(s);
+    };
+    cb.on_ui_event = [](const std::string& type, const std::string& json) {
+        ScopedJniEnv j;
+        if (!j.get() || !g_bridge_global || !g_mid_on_ui_event) return;
+        jstring jt = j.get()->NewStringUTF(type.c_str());
+        jstring jj = j.get()->NewStringUTF(json.c_str());
+        j.get()->CallVoidMethod(g_bridge_global, g_mid_on_ui_event, jt, jj);
+        j.get()->DeleteLocalRef(jt);
+        j.get()->DeleteLocalRef(jj);
     };
 
     g_engine = std::make_unique<myengine::EngineCore>();
@@ -234,5 +246,19 @@ Java_com_vendor_myapp_EngineBridge_nativeGetTelemetry(JNIEnv* env, jobject) {
         vals[5] = static_cast<float>(t.main_h);
     }
     env->SetFloatArrayRegion(arr, 0, 6, vals);
+    return arr;
+}
+
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_com_vendor_myapp_EngineBridge_nativeReadAsset(JNIEnv* env, jobject, jstring rel_path) {
+    if (!g_engine || !rel_path) return nullptr;
+    std::vector<uint8_t> bytes;
+    if (!g_engine->ReadAssetBytes(FromJString(env, rel_path), bytes) || bytes.empty()) {
+        return nullptr;
+    }
+    jbyteArray arr = env->NewByteArray(static_cast<jsize>(bytes.size()));
+    if (!arr) return nullptr;
+    env->SetByteArrayRegion(arr, 0, static_cast<jsize>(bytes.size()),
+                            reinterpret_cast<const jbyte*>(bytes.data()));
     return arr;
 }

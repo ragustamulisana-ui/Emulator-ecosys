@@ -26,8 +26,27 @@ struct GpuMesh {
     uint32_t active_instances = 0;
     bool     double_sided = false;
     float    alpha_cutout = 0.0f;
+    float    bounds_min[3]{0.0f, 0.0f, 0.0f};
+    float    bounds_max[3]{0.0f, 0.0f, 0.0f};
     // Per-instance stride: 16 floats (mat4 model) + 4 floats (RGBA tint) = 20 floats = 80 bytes
     static constexpr uint32_t kInstanceFloats = 20;
+};
+
+struct LoadedModelPart {
+    uint32_t mesh_id = 0;
+    uint32_t tex_id = 0;
+    std::string name;
+    bool double_sided = false;
+    float alpha_cutout = 0.0f;
+    float base_color[4]{1.0f, 1.0f, 1.0f, 1.0f};
+};
+
+struct ShadowCasterCmd {
+    uint32_t mesh_id = 0;
+    uint32_t tex_id = 0;
+    uint32_t count = 1;
+    bool is_single = false;
+    float model_mat4[16]{};
 };
 
 struct FrameTarget {
@@ -63,7 +82,14 @@ public:
     void SetInternalResolution(uint32_t internal_w, uint32_t internal_h);
     void SetPostProcess(bool enable_bloom, bool enable_cas, float cas_sharpness, float glow_strength = 0.85f);
 
-    // --- 3-Pass Frame Lifecycle ---
+    // --- 4-Pass Frame Lifecycle (Shadow + Main + Light + Screen) ---
+    bool EnableShadows(bool enabled, uint32_t map_size = 512, float extent = 28.0f);
+    void SetShadowFocus(float x, float y, float z, float extent = -1.0f);
+    bool ShadowsEnabled() const { return shadows_enabled_ && shadow_fbo_ != 0; }
+    void BeginShadowPass();
+    void ReplayShadowCasters();
+    void EndShadowPass();
+
     // Pass 1: Main FBO (internal resolution)
     void BeginMainPass(float r, float g, float b, float a);
     void EndMainPass();   // Calls glInvalidateFramebuffer() on depth/stencil before unbind (PowerVR TBDR!)
@@ -78,6 +104,7 @@ public:
     // --- Sprite Batcher (1 draw call per texture switch) ---
     void SetViewProj2D(const float mat4[16]);
     void SetViewProj3D(const float mat4[16]);
+    void SetFrustumCulling(bool enabled) { frustum_culling_enabled_ = enabled; }
     void DrawSprite(uint32_t tex_id, float x, float y, float w, float h,
                     float u0, float v0, float u1, float v1,
                     float r, float g, float b, float a);
@@ -90,9 +117,11 @@ public:
 
     uint32_t LoadMeshFromGltf(const uint8_t* bytes, size_t size, std::string* out_err);
     uint32_t CreateInstancedMesh(const uint8_t* gltf_bytes, size_t gltf_size, uint32_t max_instances, std::string* out_err);
+    bool     LoadModelPartsFromGltf(const uint8_t* gltf_bytes, size_t gltf_size, uint32_t max_instances,
+                                    std::vector<LoadedModelPart>& out_parts, std::string* out_err);
     bool     UpdateInstanceBuffer(uint32_t mesh_id, const float* instance_data, uint32_t float_count, uint32_t instance_count);
     void     SetMeshMaterial(uint32_t mesh_id, bool double_sided, float alpha_cutout);
-    void     DrawInstanced(uint32_t mesh_id, uint32_t tex_id, uint32_t shader_id = 0, uint32_t override_count = 0);
+    void     DrawInstanced(uint32_t mesh_id, uint32_t tex_id, uint32_t shader_id = 0, uint32_t override_count = 0, bool record_shadow = true);
     void     DrawMeshSingle(uint32_t mesh_id, const float model_mat4[16], uint32_t tex_id, uint32_t shader_id,
                             float r, float g, float b, float a);
     void     DrawBillboard(uint32_t tex_id, float wx, float wy, float wz, float w, float h,
@@ -132,6 +161,12 @@ public:
 private:
     bool CreateFrameTarget(FrameTarget& target, uint32_t w, uint32_t h, bool with_depth_stencil);
     void DestroyFrameTarget(FrameTarget& target);
+    bool CreateShadowTarget(uint32_t size);
+    void DestroyShadowTarget();
+    void UpdateLightViewProj();
+    void ExtractFrustumPlanes(const float vp[16]);
+    bool IsSphereInFrustum(float cx, float cy, float cz, float radius) const;
+    uint32_t UploadCpuMesh(const struct CpuMeshData& cpu, uint32_t max_instances, bool double_sided, float alpha_cutout);
     void InvalidateDepthStencil(GLenum target_fbo);
     GLuint CompileProgram(const char* vert, const char* frag, std::string* out_err);
     void InitSpriteBatcher();
@@ -149,9 +184,23 @@ private:
     float cas_sharpness_ = 0.5f;
     float glow_strength_ = 0.85f;
     bool  in_light_pass_ = false;
+    bool  in_shadow_pass_ = false;
 
     FrameTarget main_fbo_;
     FrameTarget light_fbo_;  // 1/4 internal resolution
+
+    bool     shadows_enabled_ = false;
+    GLuint   shadow_fbo_ = 0;
+    GLuint   shadow_depth_tex_ = 0;
+    uint32_t shadow_map_size_ = 512;
+    float    shadow_focus_[3]{0.0f, 0.0f, 0.0f};
+    float    shadow_extent_ = 28.0f;
+    float    light_view_proj_[16]{};
+    std::vector<ShadowCasterCmd> shadow_casters_;
+
+    bool  frustum_culling_enabled_ = false;
+    bool  has_view_proj_3d_ = false;
+    float frustum_planes_[6][4]{};
 
     GLuint white_tex_ = 0;
     GLuint lut_tex_ = 0;
@@ -161,6 +210,7 @@ private:
 
     GLuint sprite_prog_ = 0;
     GLuint instanced_prog_ = 0;
+    GLuint shadow_prog_ = 0;
     GLuint screen_prog_ = 0;
     GLuint sky_prog_ = 0;
     GLuint billboard_prog_ = 0;

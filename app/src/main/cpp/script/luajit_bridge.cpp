@@ -5,6 +5,7 @@
 #include "gfx/gl_renderer.h"
 
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 
 extern "C" {
@@ -645,6 +646,261 @@ int l_phys_ray_aabb(lua_State* L) {
     return 1;
 }
 
+// ======================== ui.* (Native Compose HUD / Toast / Prompt / Dialog) ========================
+void AppendJsonString(std::string& out, const char* s, size_t len) {
+    out.push_back('"');
+    for (size_t i = 0; i < len; ++i) {
+        const unsigned char c = static_cast<unsigned char>(s[i]);
+        switch (c) {
+            case '"':  out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            case '\b': out += "\\b"; break;
+            case '\f': out += "\\f"; break;
+            case '\n': out += "\\n"; break;
+            case '\r': out += "\\r"; break;
+            case '\t': out += "\\t"; break;
+            default:
+                if (c < 0x20) {
+                    char buf[8];
+                    std::snprintf(buf, sizeof(buf), "\\u%04x", c);
+                    out += buf;
+                } else {
+                    out.push_back(static_cast<char>(c));
+                }
+                break;
+        }
+    }
+    out.push_back('"');
+}
+
+void AppendLuaValueAsJson(lua_State* L, int idx, std::string& out, int depth) {
+    if (depth > 6) {
+        out += "null";
+        return;
+    }
+    const int abs_idx = (idx < 0) ? (lua_gettop(L) + idx + 1) : idx;
+    switch (lua_type(L, abs_idx)) {
+        case LUA_TBOOLEAN:
+            out += lua_toboolean(L, abs_idx) ? "true" : "false";
+            break;
+        case LUA_TNUMBER: {
+            const double v = lua_tonumber(L, abs_idx);
+            if (!std::isfinite(v)) {
+                out += "0";
+            } else {
+                char buf[48];
+                if (std::floor(v) == v && std::fabs(v) < 1e12) {
+                    std::snprintf(buf, sizeof(buf), "%.0f", v);
+                } else {
+                    std::snprintf(buf, sizeof(buf), "%.6g", v);
+                }
+                out += buf;
+            }
+            break;
+        }
+        case LUA_TSTRING: {
+            size_t len = 0;
+            const char* s = lua_tolstring(L, abs_idx, &len);
+            AppendJsonString(out, s ? s : "", len);
+            break;
+        }
+        case LUA_TTABLE: {
+            // Detect dense 1..N array
+            bool is_array = false;
+            size_t arr_len = lua_objlen(L, abs_idx);
+            if (arr_len > 0) {
+                is_array = true;
+                lua_pushnil(L);
+                size_t count = 0;
+                while (lua_next(L, abs_idx) != 0) {
+                    ++count;
+                    if (lua_type(L, -2) != LUA_TNUMBER) {
+                        is_array = false;
+                        lua_pop(L, 2);
+                        break;
+                    }
+                    const double k = lua_tonumber(L, -2);
+                    if (k < 1.0 || k > static_cast<double>(arr_len) || std::floor(k) != k) {
+                        is_array = false;
+                        lua_pop(L, 2);
+                        break;
+                    }
+                    lua_pop(L, 1);
+                }
+                if (count != arr_len) is_array = false;
+            }
+
+            if (is_array) {
+                out.push_back('[');
+                for (size_t i = 1; i <= arr_len; ++i) {
+                    if (i > 1) out.push_back(',');
+                    lua_rawgeti(L, abs_idx, static_cast<int>(i));
+                    AppendLuaValueAsJson(L, -1, out, depth + 1);
+                    lua_pop(L, 1);
+                }
+                out.push_back(']');
+            } else {
+                out.push_back('{');
+                bool first = true;
+                lua_pushnil(L);
+                while (lua_next(L, abs_idx) != 0) {
+                    const int ktype = lua_type(L, -2);
+                    if (ktype == LUA_TSTRING || ktype == LUA_TNUMBER) {
+                        if (!first) out.push_back(',');
+                        first = false;
+                        if (ktype == LUA_TSTRING) {
+                            size_t klen = 0;
+                            const char* ks = lua_tolstring(L, -2, &klen);
+                            AppendJsonString(out, ks ? ks : "", klen);
+                        } else {
+                            char kbuf[32];
+                            std::snprintf(kbuf, sizeof(kbuf), "%.0f", lua_tonumber(L, -2));
+                            AppendJsonString(out, kbuf, std::strlen(kbuf));
+                        }
+                        out.push_back(':');
+                        AppendLuaValueAsJson(L, -1, out, depth + 1);
+                    }
+                    lua_pop(L, 1);
+                }
+                out.push_back('}');
+            }
+            break;
+        }
+        default:
+            out += "null";
+            break;
+    }
+}
+
+int l_ui_set_hud(lua_State* L) {
+    auto* self = GetBridge(L);
+    if (!self) return 0;
+    if (lua_isnoneornil(L, 1)) {
+        if (!self->last_hud_json_.empty()) {
+            self->last_hud_json_.clear();
+            if (self->Callbacks().on_ui_event) self->Callbacks().on_ui_event("hud_clear", "{}");
+        }
+        return 0;
+    }
+    luaL_checktype(L, 1, LUA_TTABLE);
+    std::string json;
+    AppendLuaValueAsJson(L, 1, json, 0);
+    if (json != self->last_hud_json_) {
+        self->last_hud_json_ = json;
+        if (self->Callbacks().on_ui_event) {
+            self->Callbacks().on_ui_event("hud", json);
+        }
+    }
+    return 0;
+}
+
+int l_ui_clear_hud(lua_State* L) {
+    auto* self = GetBridge(L);
+    if (self && !self->last_hud_json_.empty()) {
+        self->last_hud_json_.clear();
+        if (self->Callbacks().on_ui_event) {
+            self->Callbacks().on_ui_event("hud_clear", "{}");
+        }
+    }
+    return 0;
+}
+
+int l_ui_toast(lua_State* L) {
+    auto* self = GetBridge(L);
+    size_t len = 0;
+    const char* msg = luaL_checklstring(L, 1, &len);
+    const double dur = luaL_optnumber(L, 2, 2.5);
+    std::string json = "{\"text\":";
+    AppendJsonString(json, msg ? msg : "", len);
+    char buf[48];
+    std::snprintf(buf, sizeof(buf), ",\"duration\":%.2f}", dur > 0.2 ? dur : 2.5);
+    json += buf;
+    if (self && self->Callbacks().on_ui_event) {
+        self->Callbacks().on_ui_event("toast", json);
+    }
+    return 0;
+}
+
+int l_ui_prompt(lua_State* L) {
+    auto* self = GetBridge(L);
+    if (!self) return 0;
+    if (lua_isnoneornil(L, 1)) {
+        if (!self->last_prompt_json_.empty()) {
+            self->last_prompt_json_.clear();
+            if (self->Callbacks().on_ui_event) self->Callbacks().on_ui_event("prompt_clear", "{}");
+        }
+        return 0;
+    }
+    size_t len = 0;
+    const char* text = luaL_checklstring(L, 1, &len);
+    if (len == 0) {
+        if (!self->last_prompt_json_.empty()) {
+            self->last_prompt_json_.clear();
+            if (self->Callbacks().on_ui_event) self->Callbacks().on_ui_event("prompt_clear", "{}");
+        }
+        return 0;
+    }
+    std::string json = "{\"text\":";
+    AppendJsonString(json, text, len);
+    json.push_back('}');
+    if (json != self->last_prompt_json_) {
+        self->last_prompt_json_ = json;
+        if (self->Callbacks().on_ui_event) {
+            self->Callbacks().on_ui_event("prompt", json);
+        }
+    }
+    return 0;
+}
+
+int l_ui_clear_prompt(lua_State* L) {
+    auto* self = GetBridge(L);
+    if (self && !self->last_prompt_json_.empty()) {
+        self->last_prompt_json_.clear();
+        if (self->Callbacks().on_ui_event) {
+            self->Callbacks().on_ui_event("prompt_clear", "{}");
+        }
+    }
+    return 0;
+}
+
+int l_ui_show_dialog(lua_State* L) {
+    auto* self = GetBridge(L);
+    if (lua_isnoneornil(L, 1)) {
+        if (self && self->Callbacks().on_ui_event) {
+            self->Callbacks().on_ui_event("dialog_clear", "{}");
+        }
+        return 0;
+    }
+    std::string json;
+    if (lua_istable(L, 1)) {
+        AppendLuaValueAsJson(L, 1, json, 0);
+    } else {
+        size_t slen = 0, tlen = 0, plen = 0;
+        const char* speaker = luaL_checklstring(L, 1, &slen);
+        const char* text = luaL_optlstring(L, 2, "", &tlen);
+        const char* portrait = luaL_optlstring(L, 3, "", &plen);
+        json = "{\"speaker\":";
+        AppendJsonString(json, speaker ? speaker : "", slen);
+        json += ",\"text\":";
+        AppendJsonString(json, text ? text : "", tlen);
+        json += ",\"portrait\":";
+        AppendJsonString(json, portrait ? portrait : "", plen);
+        json.push_back('}');
+    }
+    if (self && self->Callbacks().on_ui_event) {
+        self->Callbacks().on_ui_event("dialog", json);
+    }
+    return 0;
+}
+
+int l_ui_hide_dialog(lua_State* L) {
+    auto* self = GetBridge(L);
+    if (self && self->Callbacks().on_ui_event) {
+        self->Callbacks().on_ui_event("dialog_clear", "{}");
+    }
+    return 0;
+}
+
 }  // namespace
 
 // Exported C FFI symbols
@@ -718,6 +974,8 @@ void LuaJitBridge::Shutdown() {
         L_ = nullptr;
     }
     net_callback_refs_.clear();
+    last_hud_json_.clear();
+    last_prompt_json_.clear();
     if (g_ffi_renderer == renderer_) g_ffi_renderer = nullptr;
 }
 
@@ -741,6 +999,10 @@ void LuaJitBridge::RegisterModules() {
         {"set_light_dir", l_gfx_set_light_dir},
         {"set_sky_gradient", l_gfx_set_sky_gradient},
         {"clear_sky_gradient", l_gfx_clear_sky_gradient},
+        {"enable_shadows", l_gfx_enable_shadows},
+        {"set_shadow_focus", l_gfx_set_shadow_focus},
+        {"set_frustum_culling", l_gfx_set_frustum_culling},
+        {"load_model_parts", l_gfx_load_model_parts},
         {"create_shader", l_gfx_create_shader},
         {"set_uniform_1f", l_gfx_set_uniform_1f},
         {"set_uniform_4f", l_gfx_set_uniform_4f},
@@ -760,6 +1022,7 @@ void LuaJitBridge::RegisterModules() {
     // 2. audio
     static const luaL_Reg kAudioLib[] = {
         {"play_bgm", l_audio_play_bgm},
+        {"crossfade_bgm", l_audio_crossfade_bgm},
         {"stop_bgm", l_audio_stop_bgm},
         {"pause_bgm", l_audio_pause_bgm},
         {"resume_bgm", l_audio_resume_bgm},
@@ -789,6 +1052,20 @@ void LuaJitBridge::RegisterModules() {
         {nullptr, nullptr}
     };
     luaL_register(L_, "vfs", kVfsLib);
+    lua_pop(L_, 1);
+
+    // 2d. ui (Native Android Compose HUD, Toast, Prompt, Dialog)
+    static const luaL_Reg kUiLib[] = {
+        {"set_hud", l_ui_set_hud},
+        {"clear_hud", l_ui_clear_hud},
+        {"toast", l_ui_toast},
+        {"prompt", l_ui_prompt},
+        {"clear_prompt", l_ui_clear_prompt},
+        {"show_dialog", l_ui_show_dialog},
+        {"hide_dialog", l_ui_hide_dialog},
+        {nullptr, nullptr}
+    };
+    luaL_register(L_, "ui", kUiLib);
     lua_pop(L_, 1);
 
     // 3. input
@@ -1006,6 +1283,18 @@ void LuaJitBridge::CallUpdate(float dt) {
         return;
     }
     lua_pop(L_, 1);
+}
+
+bool LuaJitBridge::HasGlobalFunction(const char* fn_name) const {
+    if (!L_ || !last_error_.empty()) return false;
+    lua_getglobal(L_, fn_name);
+    const bool is_fn = lua_isfunction(L_, -1);
+    lua_pop(L_, 1);
+    return is_fn;
+}
+
+void LuaJitBridge::CallDrawShadow() {
+    CallGlobalProtected("on_draw_shadow", 0);
 }
 
 void LuaJitBridge::CallDrawMain() {

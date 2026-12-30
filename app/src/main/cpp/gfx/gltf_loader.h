@@ -20,11 +20,28 @@ struct CpuMeshData {
     float bounds_max[3]{0, 0, 0};
 };
 
-// Loads the first mesh primitive from an in-memory .glb / .gltf buffer using cgltf.h.
+struct GltfPrimitivePart {
+    std::string name;
+    CpuMeshData mesh;
+    bool double_sided = false;
+    float alpha_cutout = 0.0f;
+    float base_color[4]{1.0f, 1.0f, 1.0f, 1.0f};
+    std::vector<uint8_t> embedded_image;
+};
+
+// Loads the merged mesh primitives from an in-memory .glb / .gltf buffer using cgltf.h.
 bool LoadGltfFromMemory(
     const uint8_t* bytes,
     size_t size,
     CpuMeshData& out_mesh,
+    std::string* out_error = nullptr
+);
+
+// Loads each primitive separately along with material flags and embedded baseColor textures.
+bool LoadGltfPartsFromMemory(
+    const uint8_t* bytes,
+    size_t size,
+    std::vector<GltfPrimitivePart>& out_parts,
     std::string* out_error = nullptr
 );
 

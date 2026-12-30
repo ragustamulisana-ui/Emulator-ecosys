@@ -59,9 +59,10 @@ struct HostCallbacks {
     std::function<void(const std::string& controls_json)> on_controls_layout;
     std::function<void(const std::string& overlay_json)> on_overlay_config;
     std::function<void(const std::string& line)> on_log;
+    std::function<void(const std::string& type, const std::string& json)> on_ui_event;
 };
 
-// LuaJIT 2.1 + FFI bridge exposing: gfx, input, audio, sys, net
+// LuaJIT 2.1 + FFI bridge exposing: gfx, input, audio, sys, net, phys, vfs, ui
 // Guarantees Dev Mode safety: all Lua script calls run inside xpcall with debug.traceback,
 // forwarding errors to the on-screen Dev Mode overlay without Force Closing.
 class LuaJitBridge {
@@ -74,7 +75,9 @@ public:
     void Shutdown();
 
     bool RunEntryScript(const std::string& entry_path);
+    bool HasGlobalFunction(const char* fn_name) const;
     void CallUpdate(float dt);
+    void CallDrawShadow();
     void CallDrawMain();
     void CallDrawGlow();
     void CallOnPause();
@@ -92,6 +95,7 @@ public:
     bool HasError() const { return !last_error_.empty(); }
     const std::string& LastError() const { return last_error_; }
     void ClearError() { last_error_.clear(); }
+    const HostCallbacks& Callbacks() const { return callbacks_; }
 
 private:
     void RegisterModules();
@@ -114,6 +118,10 @@ private:
     std::mutex net_mutex_;
     std::vector<NetResponsePayload> net_queue_;
     std::string last_error_;
+
+public:
+    std::string last_hud_json_;
+    std::string last_prompt_json_;
 };
 
 // Exported C FFI fast-path (visible to LuaJIT ffi.C via -Wl,--export-dynamic)

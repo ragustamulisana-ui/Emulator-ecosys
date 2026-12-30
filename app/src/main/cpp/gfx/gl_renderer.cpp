@@ -36,6 +36,39 @@ void SetIdentity(float out[16]) {
     out[0] = out[5] = out[10] = out[15] = 1.0f;
 }
 
+void MulMat4(float out[16], const float a[16], const float b[16]) {
+    for (int col = 0; col < 4; ++col) {
+        for (int row = 0; row < 4; ++row) {
+            out[col * 4 + row] =
+                a[0 * 4 + row] * b[col * 4 + 0] +
+                a[1 * 4 + row] * b[col * 4 + 1] +
+                a[2 * 4 + row] * b[col * 4 + 2] +
+                a[3 * 4 + row] * b[col * 4 + 3];
+        }
+    }
+}
+
+void SetLookAt(float out[16], float ex, float ey, float ez, float tx, float ty, float tz, float ux, float uy, float uz) {
+    float fx = tx - ex, fy = ty - ey, fz = tz - ez;
+    float flen = std::sqrt(fx * fx + fy * fy + fz * fz);
+    if (flen < 1e-6f) { fz = -1.0f; flen = 1.0f; }
+    fx /= flen; fy /= flen; fz /= flen;
+    if (std::fabs(fx * ux + fy * uy + fz * uz) > 0.99f) { ux = 0.0f; uy = 0.0f; uz = 1.0f; }
+    float sx = fy * uz - fz * uy;
+    float sy = fz * ux - fx * uz;
+    float sz = fx * uy - fy * ux;
+    float slen = std::sqrt(sx * sx + sy * sy + sz * sz);
+    if (slen < 1e-6f) { sx = 1.0f; sy = 0.0f; sz = 0.0f; slen = 1.0f; }
+    sx /= slen; sy /= slen; sz /= slen;
+    const float rx = sy * fz - sz * fy;
+    const float ry = sz * fx - sx * fz;
+    const float rz = sx * fy - sy * fx;
+    out[0] = sx;  out[4] = sy;  out[8]  = sz;  out[12] = -(sx * ex + sy * ey + sz * ez);
+    out[1] = rx;  out[5] = ry;  out[9]  = rz;  out[13] = -(rx * ex + ry * ey + rz * ez);
+    out[2] = -fx; out[6] = -fy; out[10] = -fz; out[14] = (fx * ex + fy * ey + fz * ez);
+    out[3] = 0.0f; out[7] = 0.0f; out[11] = 0.0f; out[15] = 1.0f;
+}
+
 GLuint CompileStage(GLenum type, const char* src, std::string* out_err) {
     GLuint s = glCreateShader(type);
     glShaderSource(s, 1, &src, nullptr);
@@ -71,10 +104,11 @@ bool GlRenderer::Init(uint32_t surface_w, uint32_t surface_h, uint32_t internal_
     std::string err;
     sprite_prog_ = CompileProgram(shaders::kSpriteVert, shaders::kSpriteFrag, &err);
     instanced_prog_ = CompileProgram(shaders::kInstancedVert, shaders::kInstancedFrag, &err);
+    shadow_prog_ = CompileProgram(shaders::kShadowVert, shaders::kShadowFrag, &err);
     screen_prog_ = CompileProgram(shaders::kScreenVert, shaders::kScreenFrag, &err);
     sky_prog_ = CompileProgram(shaders::kSkyVert, shaders::kSkyFrag, &err);
     billboard_prog_ = CompileProgram(shaders::kBillboardVert, shaders::kBillboardFrag, &err);
-    if (!sprite_prog_ || !instanced_prog_ || !screen_prog_ || !sky_prog_ || !billboard_prog_) {
+    if (!sprite_prog_ || !instanced_prog_ || !shadow_prog_ || !screen_prog_ || !sky_prog_ || !billboard_prog_) {
         LOGE("Failed to compile built-in GLES 3.0 shaders: %s", err.c_str());
         return false;
     }
@@ -99,6 +133,10 @@ bool GlRenderer::Init(uint32_t surface_w, uint32_t surface_h, uint32_t internal_
 
     SetOrtho(view_proj_2d_, 0.0f, static_cast<float>(internal_w_), static_cast<float>(internal_h_), 0.0f, -1.0f, 1.0f);
     SetIdentity(view_proj_3d_);
+    UpdateLightViewProj();
+    has_view_proj_3d_ = false;
+    frustum_culling_enabled_ = false;
+    shadows_enabled_ = false;
 
     glEnable(GL_CULL_FACE);
     glCullFace(GL_BACK);
@@ -131,6 +169,7 @@ void GlRenderer::Shutdown() {
 
     DestroyFrameTarget(main_fbo_);
     DestroyFrameTarget(light_fbo_);
+    DestroyShadowTarget();
 
     if (sprite_ebo_) glDeleteBuffers(1, &sprite_ebo_);
     if (sprite_vbo_) glDeleteBuffers(1, &sprite_vbo_);
@@ -140,15 +179,18 @@ void GlRenderer::Shutdown() {
     if (screen_vao_) glDeleteVertexArrays(1, &screen_vao_);
     if (sprite_prog_) glDeleteProgram(sprite_prog_);
     if (instanced_prog_) glDeleteProgram(instanced_prog_);
+    if (shadow_prog_) glDeleteProgram(shadow_prog_);
     if (screen_prog_) glDeleteProgram(screen_prog_);
     if (sky_prog_) glDeleteProgram(sky_prog_);
     if (billboard_prog_) glDeleteProgram(billboard_prog_);
     if (white_tex_) glDeleteTextures(1, &white_tex_);
 
     sprite_ebo_ = sprite_vbo_ = sprite_vao_ = screen_vao_ = billboard_vao_ = billboard_vbo_ = 0;
-    sprite_prog_ = instanced_prog_ = screen_prog_ = sky_prog_ = billboard_prog_ = 0;
+    sprite_prog_ = instanced_prog_ = shadow_prog_ = screen_prog_ = sky_prog_ = billboard_prog_ = 0;
     white_tex_ = lut_tex_ = 0;
     sprite_verts_.clear();
+    shadow_casters_.clear();
+    shadows_enabled_ = false;
     initialized_ = false;
 }
 
@@ -345,6 +387,152 @@ void GlRenderer::DestroyFrameTarget(FrameTarget& target) {
     target = FrameTarget{};
 }
 
+bool GlRenderer::CreateShadowTarget(uint32_t size) {
+    DestroyShadowTarget();
+    shadow_map_size_ = std::clamp(size, 128u, 2048u);
+
+    glGenFramebuffers(1, &shadow_fbo_);
+    glBindFramebuffer(GL_FRAMEBUFFER, shadow_fbo_);
+
+    glGenTextures(1, &shadow_depth_tex_);
+    glBindTexture(GL_TEXTURE_2D, shadow_depth_tex_);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24,
+                 static_cast<GLsizei>(shadow_map_size_), static_cast<GLsizei>(shadow_map_size_),
+                 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, nullptr);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, shadow_depth_tex_, 0);
+    const GLenum none = GL_NONE;
+    glDrawBuffers(1, &none);
+    glReadBuffer(GL_NONE);
+
+    const bool ok = (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (!ok) {
+        LOGE("Shadow FBO creation failed (%ux%u)", shadow_map_size_, shadow_map_size_);
+        DestroyShadowTarget();
+    }
+    return ok;
+}
+
+void GlRenderer::DestroyShadowTarget() {
+    if (shadow_depth_tex_) glDeleteTextures(1, &shadow_depth_tex_);
+    if (shadow_fbo_) glDeleteFramebuffers(1, &shadow_fbo_);
+    shadow_depth_tex_ = 0;
+    shadow_fbo_ = 0;
+}
+
+void GlRenderer::UpdateLightViewProj() {
+    const float ext = std::max(4.0f, shadow_extent_);
+    const float dist = ext * 1.8f;
+    float light_view[16]{};
+    float light_proj[16]{};
+    SetLookAt(light_view,
+              shadow_focus_[0] + light_dir_[0] * dist,
+              shadow_focus_[1] + light_dir_[1] * dist,
+              shadow_focus_[2] + light_dir_[2] * dist,
+              shadow_focus_[0], shadow_focus_[1], shadow_focus_[2],
+              0.0f, 1.0f, 0.0f);
+    SetOrtho(light_proj, -ext, ext, -ext, ext, 0.5f, dist * 2.5f);
+    MulMat4(light_view_proj_, light_proj, light_view);
+}
+
+bool GlRenderer::EnableShadows(bool enabled, uint32_t map_size, float extent) {
+    if (!enabled) {
+        shadows_enabled_ = false;
+        shadow_casters_.clear();
+        return true;
+    }
+    shadow_extent_ = std::max(4.0f, extent);
+    UpdateLightViewProj();
+    if (!shadow_fbo_ || shadow_map_size_ != std::clamp(map_size, 128u, 2048u)) {
+        if (!CreateShadowTarget(map_size)) {
+            shadows_enabled_ = false;
+            return false;
+        }
+    }
+    shadows_enabled_ = true;
+    return true;
+}
+
+void GlRenderer::SetShadowFocus(float x, float y, float z, float extent) {
+    shadow_focus_[0] = x;
+    shadow_focus_[1] = y;
+    shadow_focus_[2] = z;
+    if (extent > 0.0f) shadow_extent_ = std::max(4.0f, extent);
+    UpdateLightViewProj();
+}
+
+void GlRenderer::BeginShadowPass() {
+    if (!shadows_enabled_ || !shadow_fbo_) return;
+    in_shadow_pass_ = true;
+    glBindFramebuffer(GL_FRAMEBUFFER, shadow_fbo_);
+    glViewport(0, 0, static_cast<GLsizei>(shadow_map_size_), static_cast<GLsizei>(shadow_map_size_));
+    glDisable(GL_SCISSOR_TEST);
+    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+    glDepthMask(GL_TRUE);
+    glEnable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);
+    glEnable(GL_POLYGON_OFFSET_FILL);
+    glPolygonOffset(2.0f, 4.0f);
+    glClear(GL_DEPTH_BUFFER_BIT);
+}
+
+void GlRenderer::ReplayShadowCasters() {
+    if (!in_shadow_pass_ || shadow_casters_.empty()) return;
+    for (const auto& cmd : shadow_casters_) {
+        if (cmd.is_single) {
+            DrawMeshSingle(cmd.mesh_id, cmd.model_mat4, cmd.tex_id, 0, 1.0f, 1.0f, 1.0f, 1.0f);
+        } else {
+            DrawInstanced(cmd.mesh_id, cmd.tex_id, 0, cmd.count);
+        }
+    }
+}
+
+void GlRenderer::EndShadowPass() {
+    if (!in_shadow_pass_) return;
+    in_shadow_pass_ = false;
+    glDisable(GL_POLYGON_OFFSET_FILL);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
+void GlRenderer::ExtractFrustumPlanes(const float m[16]) {
+    auto setPlane = [&](int idx, float a, float b, float c, float d) {
+        const float len = std::sqrt(a * a + b * b + c * c);
+        if (len > 1e-6f) {
+            frustum_planes_[idx][0] = a / len;
+            frustum_planes_[idx][1] = b / len;
+            frustum_planes_[idx][2] = c / len;
+            frustum_planes_[idx][3] = d / len;
+        } else {
+            frustum_planes_[idx][0] = 0; frustum_planes_[idx][1] = 0;
+            frustum_planes_[idx][2] = 0; frustum_planes_[idx][3] = 1;
+        }
+    };
+    // Column-major viewProj rows: r0=(m0,m4,m8,m12), r1=(m1,m5,m9,m13), r2=(m2,m6,m10,m14), r3=(m3,m7,m11,m15)
+    setPlane(0, m[3] + m[0], m[7] + m[4], m[11] + m[8],  m[15] + m[12]); // Left
+    setPlane(1, m[3] - m[0], m[7] - m[4], m[11] - m[8],  m[15] - m[12]); // Right
+    setPlane(2, m[3] + m[1], m[7] + m[5], m[11] + m[9],  m[15] + m[13]); // Bottom
+    setPlane(3, m[3] - m[1], m[7] - m[5], m[11] - m[9],  m[15] - m[13]); // Top
+    setPlane(4, m[3] + m[2], m[7] + m[6], m[11] + m[10], m[15] + m[14]); // Near
+    setPlane(5, m[3] - m[2], m[7] - m[6], m[11] - m[10], m[15] - m[14]); // Far
+}
+
+bool GlRenderer::IsSphereInFrustum(float cx, float cy, float cz, float radius) const {
+    for (int i = 0; i < 6; ++i) {
+        const float dist = frustum_planes_[i][0] * cx +
+                           frustum_planes_[i][1] * cy +
+                           frustum_planes_[i][2] * cz +
+                           frustum_planes_[i][3];
+        if (dist < -radius) return false;
+    }
+    return true;
+}
+
 void GlRenderer::InvalidateDepthStencil(GLenum /*target_fbo*/) {
     // Critical PowerVR GE8320 TBDR optimization: prevents storing transient depth/stencil back to DRAM
     const GLenum attachments[2] = {GL_DEPTH_ATTACHMENT, GL_STENCIL_ATTACHMENT};
@@ -429,6 +617,8 @@ void GlRenderer::DrawSkyPass() {
 
 void GlRenderer::BeginMainPass(float r, float g, float b, float a) {
     in_light_pass_ = false;
+    in_shadow_pass_ = false;
+    shadow_casters_.clear();
     stats_ = RenderStats{};
     stats_.main_width = main_fbo_.width;
     stats_.main_height = main_fbo_.height;
@@ -438,6 +628,7 @@ void GlRenderer::BeginMainPass(float r, float g, float b, float a) {
     glBindFramebuffer(GL_FRAMEBUFFER, main_fbo_.fbo);
     glViewport(0, 0, static_cast<GLsizei>(main_fbo_.width), static_cast<GLsizei>(main_fbo_.height));
     glDisable(GL_SCISSOR_TEST);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glDepthMask(GL_TRUE);
     glClearColor(r, g, b, a);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
@@ -533,6 +724,8 @@ void GlRenderer::SetViewProj2D(const float mat4[16]) {
 
 void GlRenderer::SetViewProj3D(const float mat4[16]) {
     std::memcpy(view_proj_3d_, mat4, sizeof(float) * 16);
+    has_view_proj_3d_ = true;
+    ExtractFrustumPlanes(view_proj_3d_);
 }
 
 void GlRenderer::DrawSprite(uint32_t tex_id, float x, float y, float w, float h,
@@ -667,11 +860,7 @@ uint32_t GlRenderer::LoadMeshFromGltf(const uint8_t* bytes, size_t size, std::st
     return CreateInstancedMesh(bytes, size, 1, out_err);
 }
 
-uint32_t GlRenderer::CreateInstancedMesh(const uint8_t* gltf_bytes, size_t gltf_size, uint32_t max_instances, std::string* out_err) {
-    CpuMeshData cpu;
-    if (!LoadGltfFromMemory(gltf_bytes, gltf_size, cpu, out_err)) {
-        return 0;
-    }
+uint32_t GlRenderer::UploadCpuMesh(const CpuMeshData& cpu, uint32_t max_instances, bool double_sided, float alpha_cutout) {
     max_instances = std::max(1u, max_instances);
 
     GpuMesh mesh{};
@@ -679,6 +868,10 @@ uint32_t GlRenderer::CreateInstancedMesh(const uint8_t* gltf_bytes, size_t gltf_
     mesh.is_instanced = (max_instances > 1);
     mesh.max_instances = max_instances;
     mesh.active_instances = 1;
+    mesh.double_sided = double_sided;
+    mesh.alpha_cutout = alpha_cutout;
+    std::memcpy(mesh.bounds_min, cpu.bounds_min, sizeof(mesh.bounds_min));
+    std::memcpy(mesh.bounds_max, cpu.bounds_max, sizeof(mesh.bounds_max));
 
     glGenVertexArrays(1, &mesh.vao);
     glBindVertexArray(mesh.vao);
@@ -740,6 +933,38 @@ uint32_t GlRenderer::CreateInstancedMesh(const uint8_t* gltf_bytes, size_t gltf_
     return handle;
 }
 
+uint32_t GlRenderer::CreateInstancedMesh(const uint8_t* gltf_bytes, size_t gltf_size, uint32_t max_instances, std::string* out_err) {
+    CpuMeshData cpu;
+    if (!LoadGltfFromMemory(gltf_bytes, gltf_size, cpu, out_err)) {
+        return 0;
+    }
+    return UploadCpuMesh(cpu, max_instances, false, 0.0f);
+}
+
+bool GlRenderer::LoadModelPartsFromGltf(const uint8_t* gltf_bytes, size_t gltf_size, uint32_t max_instances,
+                                        std::vector<LoadedModelPart>& out_parts, std::string* out_err) {
+    out_parts.clear();
+    std::vector<GltfPrimitivePart> cpu_parts;
+    if (!LoadGltfPartsFromMemory(gltf_bytes, gltf_size, cpu_parts, out_err)) {
+        return false;
+    }
+    out_parts.reserve(cpu_parts.size());
+    for (const auto& p : cpu_parts) {
+        LoadedModelPart part;
+        part.name = p.name;
+        part.double_sided = p.double_sided;
+        part.alpha_cutout = p.alpha_cutout;
+        std::memcpy(part.base_color, p.base_color, sizeof(part.base_color));
+        part.mesh_id = UploadCpuMesh(p.mesh, max_instances, p.double_sided, p.alpha_cutout);
+        if (!p.embedded_image.empty()) {
+            std::string tex_err;
+            part.tex_id = LoadTextureFromMemory(p.embedded_image.data(), p.embedded_image.size(), false, true, &tex_err);
+        }
+        out_parts.push_back(std::move(part));
+    }
+    return !out_parts.empty();
+}
+
 bool GlRenderer::UpdateInstanceBuffer(uint32_t mesh_id, const float* instance_data, uint32_t float_count, uint32_t instance_count) {
     auto it = meshes_.find(mesh_id);
     if (it == meshes_.end() || !instance_data) return false;
@@ -769,7 +994,7 @@ void GlRenderer::SetMeshMaterial(uint32_t mesh_id, bool double_sided, float alph
     it->second.alpha_cutout = alpha_cutout;
 }
 
-void GlRenderer::DrawInstanced(uint32_t mesh_id, uint32_t tex_id, uint32_t shader_id, uint32_t override_count) {
+void GlRenderer::DrawInstanced(uint32_t mesh_id, uint32_t tex_id, uint32_t shader_id, uint32_t override_count, bool record_shadow) {
     auto it = meshes_.find(mesh_id);
     if (it == meshes_.end()) return;
     const GpuMesh& m = it->second;
@@ -778,6 +1003,41 @@ void GlRenderer::DrawInstanced(uint32_t mesh_id, uint32_t tex_id, uint32_t shade
     if (count == 0) return;
 
     FlushSprites();
+
+    if (in_shadow_pass_) {
+        if (!shadow_prog_) return;
+        if (m.double_sided) glDisable(GL_CULL_FACE);
+        else { glEnable(GL_CULL_FACE); glCullFace(GL_BACK); }
+
+        glUseProgram(shadow_prog_);
+        glUniformMatrix4fv(glGetUniformLocation(shadow_prog_, "uLightViewProj"), 1, GL_FALSE, light_view_proj_);
+        glUniform1f(glGetUniformLocation(shadow_prog_, "uAlphaCutout"), m.alpha_cutout);
+        GLuint gl_tex = white_tex_;
+        if (tex_id != 0) {
+            auto tit = textures_.find(tex_id);
+            if (tit != textures_.end()) gl_tex = tit->second;
+        }
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, gl_tex);
+        glUniform1i(glGetUniformLocation(shadow_prog_, "uTex"), 0);
+
+        glBindVertexArray(m.vao);
+        glDrawElementsInstanced(GL_TRIANGLES, static_cast<GLsizei>(m.index_count), GL_UNSIGNED_INT, nullptr, static_cast<GLsizei>(count));
+        glBindVertexArray(0);
+        ++stats_.draw_calls;
+        return;
+    }
+
+    // Record batch-instanced caster automatically for next frame's shadow pass
+    if (record_shadow && !in_light_pass_ && shadows_enabled_ && shadow_casters_.size() < 512) {
+        ShadowCasterCmd cmd{};
+        cmd.mesh_id = mesh_id;
+        cmd.tex_id = tex_id;
+        cmd.count = count;
+        cmd.is_single = false;
+        shadow_casters_.push_back(cmd);
+    }
+
     if (in_light_pass_) {
         glDisable(GL_DEPTH_TEST);
         glBlendFunc(GL_ONE, GL_ONE);
@@ -814,6 +1074,23 @@ void GlRenderer::DrawInstanced(uint32_t mesh_id, uint32_t tex_id, uint32_t shade
     GLint ac_loc = glGetUniformLocation(prog, "uAlphaCutout");
     if (ac_loc >= 0) glUniform1f(ac_loc, m.alpha_cutout);
 
+    const bool use_shadow = (!in_light_pass_ && shadows_enabled_ && shadow_depth_tex_ != 0);
+    GLint se_loc = glGetUniformLocation(prog, "uShadowsEnabled");
+    if (se_loc >= 0) glUniform1i(se_loc, use_shadow ? 1 : 0);
+    if (use_shadow) {
+        GLint lvp_loc = glGetUniformLocation(prog, "uLightViewProj");
+        if (lvp_loc >= 0) glUniformMatrix4fv(lvp_loc, 1, GL_FALSE, light_view_proj_);
+        GLint st_loc = glGetUniformLocation(prog, "uShadowTexel");
+        if (st_loc >= 0) {
+            const float inv = 1.0f / static_cast<float>(shadow_map_size_);
+            glUniform2f(st_loc, inv, inv);
+        }
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, shadow_depth_tex_);
+        GLint sm_loc = glGetUniformLocation(prog, "uShadowMap");
+        if (sm_loc >= 0) glUniform1i(sm_loc, 1);
+    }
+
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, gl_tex);
     GLint tx_loc = glGetUniformLocation(prog, "uTex");
@@ -830,11 +1107,49 @@ void GlRenderer::DrawInstanced(uint32_t mesh_id, uint32_t tex_id, uint32_t shade
 void GlRenderer::DrawMeshSingle(uint32_t mesh_id, const float model_mat4[16], uint32_t tex_id,
                                 uint32_t shader_id, float r, float g, float b, float a) {
     if (!model_mat4) return;
+    auto it = meshes_.find(mesh_id);
+    if (it == meshes_.end()) return;
+    const GpuMesh& m = it->second;
+
+    // Conservative world bounding-sphere frustum cull (only during main/light pass when camera matrix is set)
+    if (!in_shadow_pass_ && frustum_culling_enabled_ && has_view_proj_3d_) {
+        const float lcx = 0.5f * (m.bounds_min[0] + m.bounds_max[0]);
+        const float lcy = 0.5f * (m.bounds_min[1] + m.bounds_max[1]);
+        const float lcz = 0.5f * (m.bounds_min[2] + m.bounds_max[2]);
+        const float hx = 0.5f * (m.bounds_max[0] - m.bounds_min[0]);
+        const float hy = 0.5f * (m.bounds_max[1] - m.bounds_min[1]);
+        const float hz = 0.5f * (m.bounds_max[2] - m.bounds_min[2]);
+        const float r_local = std::sqrt(hx * hx + hy * hy + hz * hz);
+        if (r_local > 0.0f) {
+            const float wcx = model_mat4[0] * lcx + model_mat4[4] * lcy + model_mat4[8]  * lcz + model_mat4[12];
+            const float wcy = model_mat4[1] * lcx + model_mat4[5] * lcy + model_mat4[9]  * lcz + model_mat4[13];
+            const float wcz = model_mat4[2] * lcx + model_mat4[6] * lcy + model_mat4[10] * lcz + model_mat4[14];
+            const float sx = std::sqrt(model_mat4[0] * model_mat4[0] + model_mat4[1] * model_mat4[1] + model_mat4[2] * model_mat4[2]);
+            const float sy = std::sqrt(model_mat4[4] * model_mat4[4] + model_mat4[5] * model_mat4[5] + model_mat4[6] * model_mat4[6]);
+            const float sz = std::sqrt(model_mat4[8] * model_mat4[8] + model_mat4[9] * model_mat4[9] + model_mat4[10] * model_mat4[10]);
+            const float r_world = r_local * std::max({sx, sy, sz, 1.0f});
+            if (!IsSphereInFrustum(wcx, wcy, wcz, r_world)) {
+                return;
+            }
+        }
+    }
+
+    // Record exact single-mesh transform for shadow pass even if the same mesh_id is drawn multiple times
+    if (!in_shadow_pass_ && !in_light_pass_ && shadows_enabled_ && shadow_casters_.size() < 512) {
+        ShadowCasterCmd cmd{};
+        cmd.mesh_id = mesh_id;
+        cmd.tex_id = tex_id;
+        cmd.count = 1;
+        cmd.is_single = true;
+        std::memcpy(cmd.model_mat4, model_mat4, sizeof(float) * 16);
+        shadow_casters_.push_back(cmd);
+    }
+
     float inst[20];
     std::memcpy(inst, model_mat4, sizeof(float) * 16);
     inst[16] = r; inst[17] = g; inst[18] = b; inst[19] = a;
     if (UpdateInstanceBuffer(mesh_id, inst, 20, 1)) {
-        DrawInstanced(mesh_id, tex_id, shader_id, 1);
+        DrawInstanced(mesh_id, tex_id, shader_id, 1, false);
     }
 }
 
@@ -987,6 +1302,7 @@ void GlRenderer::SetLightDir(float x, float y, float z) {
         light_dir_[0] = x / len;
         light_dir_[1] = y / len;
         light_dir_[2] = z / len;
+        UpdateLightViewProj();
     }
 }
 

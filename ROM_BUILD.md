@@ -1,16 +1,32 @@
 # Panduan Build ROM (`MYROM1` & Dev Mode)
 
-Dokumen ini menjelaskan format biner arsip `.myrom` (`MYROM1`), struktur folder **Dev Mode**, konfigurasi `rom.json`, serta API LuaJIT 2.1 + FFI yang tersedia di **MyRom Engine**.
+Dokumen ini menjelaskan spesifikasi target hardware, format biner arsip `.myrom` (`MYROM1`), struktur folder **Dev Mode**, konfigurasi `rom.json`, aturan cover/logo launcher, serta API LuaJIT 2.1 + FFI yang tersedia di **MyRom Engine**.
+
+---
+
+## 0. Target Hardware & Optimasi Runtime (Profil Perangkat Utama)
+
+Engine dan pedoman ROM ini dikalibrasi khusus agar berjalan mulus 60 FPS di perangkat target berikut:
+
+| Komponen | Spesifikasi Target | Implikasi Build ROM & Engine |
+|---|---|---|
+| **CPU & ABI** | 64-bit **ARMv8-A**, 8 Core (`400 – 2301 MHz`), **ASIMD / NEON** | APK hanya mengemas **`arm64-v8a`**; gunakan LuaJIT FFI buffer untuk batch/instancing |
+| **GPU** | **PowerVR Rogue GE8320** (Imagination Technologies, arsitektur *Tile-Based Deferred Rendering*) | Hindari *overdraw* berat & banyak pass full-screen; aktifkan `gfx.set_frustum_culling(true)` |
+| **Driver GL** | **OpenGL ES 3.2** (`build 1.9@4971894`) | Shader memakai `#version 300 es`; prioritaskan `precision mediump float;` di fragment shader |
+| **Layar** | **720 × 1520** IPS LCD @ **60 Hz** | Resolusi internal default **`960×540`** (atau **`854×480`** untuk adegan 3D berat) |
+| **Tekstur GPU** | **ASTC LDR** (`GL_KHR_texture_compression_astc_ldr`), **ETC2 / ETC1**, PVRTC/PVRTC2 | Gunakan `.ktx` terkompresi **ETC2** atau **ASTC LDR** + mipmap daripada PNG berukuran raksasa |
+| **Ekstensi Kunci** | `GL_OES_depth24`, `GL_OES_depth_texture`, `GL_EXT_discard_framebuffer`, `GL_IMG_multisampled_render_to_texture`, `GL_OES_get_program_binary`, `GL_EXT_texture_filter_anisotropic` | Shadow map pakai ukuran hemat **`512×512`** (`gfx.enable_shadows(true, 512, 28.0)`) |
 
 ---
 
 ## 1. Struktur Folder Proyek (Dev Mode)
 
-Saat pengembangan, Anda **tidak perlu** mem-pack file ke `.myrom`. Arahkan `EXTRA_ROM_PATH` ke folder proyek mentah dan set `EXTRA_IS_DEV_MODE = true`:
+Saat pengembangan, Anda **tidak perlu** mem-pack file ke `.myrom`. Muat folder proyek mentah lewat menu **⋮ → Mode Dev → Muat Folder** (atau `EXTRA_ROM_PATH` + `EXTRA_IS_DEV_MODE = true`):
 
 ```text
 my_game/
-├── rom.json          # Manifest resolusi internal, post-process, & virtual gamepad
+├── rom.json          # Manifest judul, cover, resolusi internal, post-process, & virtual gamepad
+├── cover.png         # Cover / logo ROM untuk kartu launcher (opsional: .png / .jpg / .webp)
 ├── main.lua          # Entry point LuaJIT 2.1 (on_init, on_update, on_draw, on_draw_glow)
 ├── scripts/          # Modul tambahan via require("scripts.player")
 ├── models/           # File .glb / .gltf (dibaca lewat cgltf.h)
@@ -27,6 +43,7 @@ my_game/
 {
   "rom_id": "grassfield_demo",
   "title": "Instanced Grass Demo",
+  "cover": "cover.png",
   "entry": "main.lua",
   "internal_width": 960,
   "internal_height": 540,
@@ -71,7 +88,13 @@ my_game/
 }
 ```
 
-> **Tip Performa (Helio P35 / PowerVR GE8320):** gunakan `internal_width: 960, internal_height: 540` (atau `854x480` untuk game 3D berat). Light FBO otomatis memakai 1/4 resolusi internal, lalu Screen Pass melakukan upscale + CAS ringan + Color LUT.
+> **Tip Performa (PowerVR GE8320 / 720p @ 60 Hz):** gunakan `internal_width: 960, internal_height: 540` (atau `854x480` untuk game 3D berat). Light FBO otomatis memakai 1/4 resolusi internal, lalu Screen Pass melakukan upscale + CAS ringan + Color LUT.
+
+### Cover & Logo ROM di Launcher
+Launcher membaca gambar cover/logo langsung dari folder Dev atau dari TOC file `.myrom` tanpa memuat seluruh arsip ke RAM:
+1. **Via `rom.json`:** isi `"cover": "cover.png"` (juga mendukung key `"icon"` atau `"logo"`, mis. `"textures/cover.png"`).
+2. **Deteksi Otomatis (tanpa menulis di `rom.json`):** jika field tidak diisi, launcher otomatis mencari file `cover.png`, `cover.jpg`, `cover.webp`, `icon.png`, `icon.jpg`, `logo.png` (di root arsip, `assets/`, atau `textures/`, *case-insensitive*).
+3. **Syarat Arsip `.myrom`:** simpan file gambar cover/ikon dengan **`compression = 0` (`RAW`)** dan ukuran **`≤ 4 MB`** (disarankan `480×300` rasio `16:10` agar tampil tajam & ringan). File `rom.json` juga wajib `RAW` agar terbaca instan saat impor.
 
 ---
 
@@ -175,6 +198,7 @@ if __name__ == "__main__":
 ### Lifecycle Hook di `main.lua`
 - `on_init()` — dipanggil sekali saat surface EGL siap atau tombol Reload Dev Mode ditekan.
 - `on_update(dt)` — update logika & buffer instance setiap frame.
+- `on_draw_shadow()` — *(opsional)* render caster bayangan kustom jika `gfx.enable_shadows(true)` aktif. Jika fungsi ini tidak didefinisikan di `main.lua`, engine otomatis me-replay semua mesh dari `on_draw()`.
 - `on_draw()` — **Pass 1** (Main FBO resolusi internal).
 - `on_draw_glow()` — **Pass 2** (Light FBO 1/4 resolusi, additive blending).
 - `on_pause()` / `on_resume()` — dipanggil saat aplikasi masuk background / kembali aktif.
@@ -215,6 +239,10 @@ if __name__ == "__main__":
   - Fog linear (nonaktif bila `end_dist <= start_dist`).
 - **`gfx.set_light_dir(x, y, z)`** — mengatur arah matahari global (`uLightDir`, otomatis dinormalisasi).
 - **`gfx.set_sky_gradient(top_r, top_g, top_b, horizon_r, horizon_g, horizon_b [, bot_r, bot_g, bot_b])`** & **`gfx.clear_sky_gradient()`** — menggambar latar langit gradien 3-warna sebelum objek 3D.
+- **`gfx.enable_shadows(enabled [, map_size=512, extent=28.0]) -> bool`** — mengaktifkan *directional sun shadow map* (default `512x512` ramah PowerVR GE8320, PCF 4-tap halus). Otomatis me-replay mesh dari `on_draw()`, atau gunakan hook `on_draw_shadow()`.
+- **`gfx.set_shadow_focus(x, y, z [, extent])`** — memusatkan area ortho shadow map mengikuti posisi pemain/kamera.
+- **`gfx.set_frustum_culling(enabled)`** — melewati objek `gfx.draw_mesh()` yang seluruh *bounding sphere*-nya di luar kamera (*off-screen*).
+- **`gfx.load_model_parts(glb_path [, max_instances=1]) -> parts_table | (nil, err)`** — memuat setiap *primitive* & material secara terpisah dari 1 `.glb`. Tiap elemen tabel berisi `{ mesh_id, tex_id, name, double_sided, alpha_cutout, color = {r,g,b,a} }` (sudah termasuk tekstur `baseColor` tertanam bila ada).
 - **`gfx.create_shader(vs_src, fs_src) -> shader_id | (nil, err)`**
 - **`gfx.set_uniform_1f(shader_id, name, value)`**
 - **`gfx.set_uniform_4f(shader_id, name, x, y, z, w)`**
@@ -269,12 +297,20 @@ Uniform bawaan yang **otomatis di-bind engine** saat `draw_instanced` / `draw_me
   - `vfs.read_bytes(path) -> binary_string | (nil, err)`
 - **`audio`**:
   - `audio.play_bgm(path [, loop=true, vol=0.8]) -> bool`
+  - `audio.crossfade_bgm(path, duration_sec [, loop=true, vol=0.8]) -> bool` — transisi volume halus antara BGM lama dan BGM baru.
   - `audio.stop_bgm()`
   - `audio.pause_bgm()`
   - `audio.resume_bgm()`
   - `audio.set_bgm_volume(vol)` (`0.0 .. 1.0`)
   - `audio.load_sfx(path) -> sfx_id`
   - `audio.play_sfx(sfx_id [, vol=1.0])`
+- **`ui`** *(Native Jetpack Compose Overlay — dirender tajam di resolusi asli layar HP)*:
+  - `ui.set_hud(tbl)` — tampilkan HUD native (mendukung field standar `energy`, `max_energy`, `hp`, `max_hp`, `gold`, `day`, `season`, `time`, `tool`, `weather`, `location`, serta field tambahan bebas). Aman dipanggil tiap frame (otomatis di-deduplikasi jika isi sama).
+  - `ui.clear_hud()` — sembunyikan HUD native.
+  - `ui.toast(message [, duration_sec=2.5])` — notifikasi pil mengambang otomatis hilang.
+  - `ui.prompt(text_or_nil)` / `ui.clear_prompt()` — chip aksi di atas kontrol bawah, mis. `ui.prompt("[B] Perah Susu Momo")`.
+  - `ui.show_dialog({ speaker="Sari", text="Halo!", portrait="textures/sari.png", hint="Tekan A" })` *(atau `ui.show_dialog(speaker, text [, portrait])`)* — kartu dialog RPG dengan foto potret otomatis dimuat dari VFS `.myrom`/Dev.
+  - `ui.hide_dialog()` — tutup kartu dialog.
 - **`sys`**:
   - `sys.save_json(key, json_str) -> bool`
   - `sys.load_json(key) -> string | nil`

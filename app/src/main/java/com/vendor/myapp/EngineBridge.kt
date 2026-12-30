@@ -43,6 +43,22 @@ class EngineBridge(context: Context) {
     private val _telemetry = MutableStateFlow(EngineTelemetry())
     val telemetry: StateFlow<EngineTelemetry> = _telemetry.asStateFlow()
 
+    private val _nativeHud = MutableStateFlow<NativeHudState?>(null)
+    val nativeHud: StateFlow<NativeHudState?> = _nativeHud.asStateFlow()
+
+    private val _nativeToast = MutableStateFlow<NativeToastState?>(null)
+    val nativeToast: StateFlow<NativeToastState?> = _nativeToast.asStateFlow()
+
+    private val _nativePrompt = MutableStateFlow<String?>(null)
+    val nativePrompt: StateFlow<String?> = _nativePrompt.asStateFlow()
+
+    private val _nativeDialog = MutableStateFlow<NativeDialogState?>(null)
+    val nativeDialog: StateFlow<NativeDialogState?> = _nativeDialog.asStateFlow()
+
+    private var toastSeq = 0L
+    private var currentRomPath: String = ""
+    private var currentIsDevMode: Boolean = false
+
     private var cachedLx = 0f
     private var cachedLy = 0f
     private var cachedRx = 0f
@@ -52,10 +68,13 @@ class EngineBridge(context: Context) {
         get() = isNativeLoaded
 
     fun start(romPath: String, isDevMode: Boolean): Boolean {
+        currentRomPath = romPath
+        currentIsDevMode = isDevMode
         _luaError.value = null
         _engineLogs.value = emptyList()
         _overlayConfig.value = OverlayHudConfig()
         _controlsLayout.value = VirtualControlsLayout()
+        clearNativeUi()
         // Pre-load rom.json controls & overlay config on Kotlin side when in Dev Mode
         if (isDevMode) {
             val manifestFile = File(romPath, "rom.json")
@@ -102,11 +121,43 @@ class EngineBridge(context: Context) {
 
     fun reloadScript() {
         _luaError.value = null
+        clearNativeUi()
         if (isNativeLoaded) nativeReloadScript()
     }
 
     fun clearError() {
         _luaError.value = null
+    }
+
+    fun clearNativeUi() {
+        _nativeHud.value = null
+        _nativeToast.value = null
+        _nativePrompt.value = null
+        _nativeDialog.value = null
+    }
+
+    fun dismissToast(id: Long) {
+        if (_nativeToast.value?.id == id) {
+            _nativeToast.value = null
+        }
+    }
+
+    fun dismissDialog() {
+        _nativeDialog.value = null
+    }
+
+    fun readRomAsset(relPath: String): ByteArray? {
+        if (relPath.isBlank()) return null
+        if (isNativeLoaded) {
+            val nativeBytes = nativeReadAsset(relPath)
+            if (nativeBytes != null && nativeBytes.isNotEmpty()) return nativeBytes
+        }
+        if (currentIsDevMode && currentRomPath.isNotBlank()) {
+            val clean = relPath.trimStart('/')
+            val f = File(currentRomPath, clean)
+            if (f.isFile) return runCatching { f.readBytes() }.getOrNull()
+        }
+        return null
     }
 
     fun reportPreviewError(message: String) {
@@ -246,6 +297,80 @@ class EngineBridge(context: Context) {
         _engineLogs.value = trimmed + line
     }
 
+    @Suppress("unused")
+    private fun onNativeUiEvent(type: String, json: String) {
+        when (type) {
+            "reset" -> clearNativeUi()
+            "hud_clear" -> _nativeHud.value = null
+            "prompt_clear" -> _nativePrompt.value = null
+            "dialog_clear" -> _nativeDialog.value = null
+            "hud" -> {
+                runCatching {
+                    val obj = org.json.JSONObject(json)
+                    val knownKeys = setOf(
+                        "energy", "max_energy", "hp", "max_hp",
+                        "gold", "day", "time", "season", "tool", "weather", "location"
+                    )
+                    val extra = linkedMapOf<String, String>()
+                    val keys = obj.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        if (k !in knownKeys && !obj.isNull(k)) {
+                            extra[k] = obj.opt(k)?.toString().orEmpty()
+                        }
+                    }
+                    _nativeHud.value = NativeHudState(
+                        energy = if (obj.has("energy") && !obj.isNull("energy")) obj.optDouble("energy").toFloat() else null,
+                        maxEnergy = obj.optDouble("max_energy", 100.0).toFloat().coerceAtLeast(1f),
+                        hp = if (obj.has("hp") && !obj.isNull("hp")) obj.optDouble("hp").toFloat() else null,
+                        maxHp = obj.optDouble("max_hp", 100.0).toFloat().coerceAtLeast(1f),
+                        gold = if (obj.has("gold") && !obj.isNull("gold")) obj.optInt("gold") else null,
+                        day = if (obj.has("day") && !obj.isNull("day")) obj.optInt("day") else null,
+                        time = obj.optString("time").takeIf { it.isNotBlank() },
+                        season = obj.optString("season").takeIf { it.isNotBlank() },
+                        tool = obj.optString("tool").takeIf { it.isNotBlank() },
+                        weather = obj.optString("weather").takeIf { it.isNotBlank() },
+                        location = obj.optString("location").takeIf { it.isNotBlank() },
+                        extra = extra,
+                    )
+                }
+            }
+            "toast" -> {
+                runCatching {
+                    val obj = org.json.JSONObject(json)
+                    val text = obj.optString("text")
+                    if (text.isNotBlank()) {
+                        val durMs = (obj.optDouble("duration", 2.5) * 1000.0).toLong().coerceIn(500L, 10000L)
+                        toastSeq += 1L
+                        _nativeToast.value = NativeToastState(id = toastSeq, text = text, durationMs = durMs)
+                    }
+                }
+            }
+            "prompt" -> {
+                runCatching {
+                    val obj = org.json.JSONObject(json)
+                    _nativePrompt.value = obj.optString("text").takeIf { it.isNotBlank() }
+                }
+            }
+            "dialog" -> {
+                runCatching {
+                    val obj = org.json.JSONObject(json)
+                    val text = obj.optString("text")
+                    if (text.isNotBlank()) {
+                        _nativeDialog.value = NativeDialogState(
+                            speaker = obj.optString("speaker"),
+                            text = text,
+                            portraitPath = obj.optString("portrait"),
+                            hint = obj.optString("hint"),
+                        )
+                    } else {
+                        _nativeDialog.value = null
+                    }
+                }
+            }
+        }
+    }
+
     // =========================================================================
     // Native C++20 JNI Declarations (matched in src/main/cpp/jni/jni_bridge.cpp)
     // =========================================================================
@@ -262,6 +387,7 @@ class EngineBridge(context: Context) {
     private external fun nativeSetAxis(lx: Float, ly: Float, rx: Float, ry: Float)
     private external fun nativeDeliverNetResponse(requestId: Int, statusCode: Int, body: String, error: String)
     private external fun nativeGetTelemetry(): FloatArray
+    private external fun nativeReadAsset(relPath: String): ByteArray?
 
     companion object {
         private const val ENGINE_LIB_NAME = "myengine"

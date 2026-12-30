@@ -114,3 +114,31 @@ data class EngineTelemetry(
     val internalWidth: Int = 960,
     val internalHeight: Int = 540,
 )
+
+data class NativeHudState(
+    val energy: Float? = null,
+    val maxEnergy: Float = 100f,
+    val hp: Float? = null,
+    val maxHp: Float = 100f,
+    val gold: Int? = null,
+    val day: Int? = null,
+    val time: String? = null,
+    val season: String? = null,
+    val tool: String? = null,
+    val weather: String? = null,
+    val location: String? = null,
+    val extra: Map<String, String> = emptyMap(),
+)
+
+data class NativeToastState(
+    val id: Long,
+    val text: String,
+    val durationMs: Long,
+)
+
+data class NativeDialogState(
+    val speaker: String,
+    val text: String,
+    val portraitPath: String = "",
+    val hint: String = "",
+)

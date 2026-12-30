@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <limits>
 
 #if __has_include("cgltf.h")
@@ -169,6 +170,100 @@ bool LoadGltfFromMemory(
 
     cgltf_free(data);
     if (!appended_any || out_mesh.vertices.empty()) {
+        if (out_error) *out_error = "GLB contains no valid mesh primitives";
+        return false;
+    }
+    return true;
+#else
+    if (out_error) *out_error = "cgltf.h not installed in third_party/cgltf/";
+    return false;
+#endif
+}
+
+bool LoadGltfPartsFromMemory(
+    const uint8_t* bytes,
+    size_t size,
+    std::vector<GltfPrimitivePart>& out_parts,
+    std::string* out_error
+) {
+#if MYENGINE_HAS_CGLTF
+    if (!bytes || size == 0) {
+        if (out_error) *out_error = "GLB buffer is empty";
+        return false;
+    }
+
+    cgltf_options options{};
+    cgltf_data* data = nullptr;
+    cgltf_result res = cgltf_parse(&options, bytes, size, &data);
+    if (res != cgltf_result_success || !data) {
+        if (out_error) *out_error = "cgltf_parse failed";
+        return false;
+    }
+
+    res = cgltf_load_buffers(&options, data, nullptr);
+    if (res != cgltf_result_success) {
+        cgltf_free(data);
+        if (out_error) *out_error = "cgltf_load_buffers failed (embedded GLB expected)";
+        return false;
+    }
+
+    out_parts.clear();
+    auto push_prim = [&](const std::string& label, const cgltf_primitive& prim, const cgltf_float* world_mat) {
+        GltfPrimitivePart part;
+        part.name = label;
+        for (int c = 0; c < 3; ++c) {
+            part.mesh.bounds_min[c] = std::numeric_limits<float>::max();
+            part.mesh.bounds_max[c] = std::numeric_limits<float>::lowest();
+        }
+        AppendPrimitive(prim, world_mat, part.mesh);
+        if (part.mesh.vertices.empty()) return;
+
+        if (prim.material) {
+            const cgltf_material* mat = prim.material;
+            part.double_sided = (mat->double_sided != 0);
+            if (mat->alpha_mode == cgltf_alpha_mode_mask) {
+                part.alpha_cutout = (mat->alpha_cutoff > 0.0f) ? mat->alpha_cutoff : 0.35f;
+            }
+            if (mat->has_pbr_metallic_roughness) {
+                for (int c = 0; c < 4; ++c) {
+                    part.base_color[c] = mat->pbr_metallic_roughness.base_color_factor[c];
+                }
+                const cgltf_texture* tex = mat->pbr_metallic_roughness.base_color_texture.texture;
+                if (tex && tex->image && tex->image->buffer_view && tex->image->buffer_view->buffer &&
+                    tex->image->buffer_view->buffer->data && tex->image->buffer_view->size > 0) {
+                    const auto* bv = tex->image->buffer_view;
+                    const auto* src = static_cast<const uint8_t*>(bv->buffer->data) + bv->offset;
+                    part.embedded_image.assign(src, src + bv->size);
+                }
+            }
+        }
+        out_parts.push_back(std::move(part));
+    };
+
+    if (data->nodes_count > 0) {
+        for (cgltf_size n = 0; n < data->nodes_count; ++n) {
+            const cgltf_node* node = &data->nodes[n];
+            if (!node->mesh) continue;
+            cgltf_float world[16]{};
+            cgltf_node_transform_world(node, world);
+            std::string base_name = node->name ? node->name : (node->mesh->name ? node->mesh->name : ("part_" + std::to_string(n)));
+            for (cgltf_size p = 0; p < node->mesh->primitives_count; ++p) {
+                push_prim(base_name, node->mesh->primitives[p], world);
+            }
+        }
+    }
+
+    if (out_parts.empty() && data->meshes_count > 0) {
+        for (cgltf_size m = 0; m < data->meshes_count; ++m) {
+            std::string base_name = data->meshes[m].name ? data->meshes[m].name : ("mesh_" + std::to_string(m));
+            for (cgltf_size p = 0; p < data->meshes[m].primitives_count; ++p) {
+                push_prim(base_name, data->meshes[m].primitives[p], nullptr);
+            }
+        }
+    }
+
+    cgltf_free(data);
+    if (out_parts.empty()) {
         if (out_error) *out_error = "GLB contains no valid mesh primitives";
         return false;
     }

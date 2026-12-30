@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.view.InputDevice
 import android.widget.Toast
@@ -18,8 +19,14 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +35,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -43,12 +51,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Gamepad
+import androidx.compose.material.icons.rounded.MonetizationOn
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -67,11 +82,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -80,7 +99,9 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
@@ -243,6 +264,10 @@ private fun PlayerScreen(
     val overlayConfig by bridge.overlayConfig.collectAsStateWithLifecycle()
     val engineLogs by bridge.engineLogs.collectAsStateWithLifecycle()
     val telemetry by bridge.telemetry.collectAsStateWithLifecycle()
+    val nativeHud by bridge.nativeHud.collectAsStateWithLifecycle()
+    val nativeToast by bridge.nativeToast.collectAsStateWithLifecycle()
+    val nativePrompt by bridge.nativePrompt.collectAsStateWithLifecycle()
+    val nativeDialog by bridge.nativeDialog.collectAsStateWithLifecycle()
     var showControls by remember { mutableStateOf(initialSettings.showVirtualGamepad) }
     var userToggledControls by remember { mutableStateOf(false) }
     var showConsole by remember { mutableStateOf(false) }
@@ -251,6 +276,12 @@ private fun PlayerScreen(
 
     val activity = context as? GamePlayerActivity
     var autoHiddenByGamepad by remember { mutableStateOf(false) }
+
+    LaunchedEffect(nativeToast?.id) {
+        val t = nativeToast ?: return@LaunchedEffect
+        delay(t.durationMs)
+        bridge.dismissToast(t.id)
+    }
 
     BackHandler(onBack = onExit)
 
@@ -426,6 +457,67 @@ private fun PlayerScreen(
                     bridge.setRightAxis(rx, ry)
                 },
             )
+        }
+
+        // 2b. Native Screen-Resolution Game Overlays driven by Lua ui.*
+        AnimatedVisibility(
+            visible = nativeHud != null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(top = 56.dp, start = 16.dp, end = 16.dp),
+        ) {
+            nativeHud?.let { hud ->
+                NativeHudOverlay(hud = hud)
+            }
+        }
+
+        AnimatedVisibility(
+            visible = nativeToast != null,
+            enter = fadeIn() + slideInVertically { -it / 2 },
+            exit = fadeOut() + slideOutVertically { -it / 2 },
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(top = if (nativeHud != null) 114.dp else 56.dp, start = 20.dp, end = 20.dp),
+        ) {
+            nativeToast?.let { toast ->
+                NativeToastOverlay(text = toast.text)
+            }
+        }
+
+        AnimatedVisibility(
+            visible = !nativePrompt.isNullOrBlank() && nativeDialog == null,
+            enter = fadeIn() + slideInVertically { it / 2 },
+            exit = fadeOut() + slideOutVertically { it / 2 },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(bottom = if (showControls) 94.dp else 28.dp, start = 20.dp, end = 20.dp),
+        ) {
+            nativePrompt?.let { promptText ->
+                NativePromptOverlay(text = promptText)
+            }
+        }
+
+        AnimatedVisibility(
+            visible = nativeDialog != null,
+            enter = fadeIn() + slideInVertically { it / 3 },
+            exit = fadeOut() + slideOutVertically { it / 3 },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+        ) {
+            nativeDialog?.let { dlg ->
+                NativeDialogOverlay(
+                    dialog = dlg,
+                    bridge = bridge,
+                    onDismiss = { bridge.dismissDialog() },
+                )
+            }
         }
 
         // 3. Top Runtime HUD & Controls Bar
@@ -731,6 +823,375 @@ private fun StatsPill(isDevMode: Boolean, telemetry: EngineTelemetry) {
                 fontSize = 11.sp,
                 fontFamily = FontFamily.Monospace,
             )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NativeHudOverlay(hud: NativeHudState) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = Color(0xFF0B141D).copy(alpha = 0.86f),
+        modifier = Modifier
+            .widthIn(max = 680.dp)
+            .border(1.dp, Color(0xFF223647), RoundedCornerShape(14.dp))
+            .testTag("native_hud_overlay"),
+    ) {
+        FlowRow(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (hud.day != null || hud.season != null || hud.time != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Schedule,
+                        contentDescription = null,
+                        tint = Color(0xFF38BDF8),
+                        modifier = Modifier.size(15.dp),
+                    )
+                    val dateParts = buildList {
+                        hud.season?.let { add(it) }
+                        hud.day?.let { add("Hari $it") }
+                        hud.time?.let { add(it) }
+                    }
+                    Text(
+                        text = dateParts.joinToString(" · "),
+                        color = Color(0xFFE2E8F0),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+
+            if (hud.hp != null) {
+                HudBarChip(
+                    icon = Icons.Rounded.Favorite,
+                    tint = Color(0xFFF43F5E),
+                    label = "${hud.hp.toInt()}/${hud.maxHp.toInt()}",
+                    fraction = (hud.hp / hud.maxHp).coerceIn(0f, 1f),
+                )
+            }
+
+            if (hud.energy != null) {
+                HudBarChip(
+                    icon = Icons.Rounded.Bolt,
+                    tint = Color(0xFF34D399),
+                    label = "${hud.energy.toInt()}/${hud.maxEnergy.toInt()}",
+                    fraction = (hud.energy / hud.maxEnergy).coerceIn(0f, 1f),
+                )
+            }
+
+            if (hud.gold != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MonetizationOn,
+                        contentDescription = null,
+                        tint = Color(0xFFFBBF24),
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Text(
+                        text = "${hud.gold} G",
+                        color = Color(0xFFFDE68A),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                }
+            }
+
+            if (hud.tool != null) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color(0xFF162534),
+                    modifier = Modifier.border(1.dp, Color(0xFF2D4963), RoundedCornerShape(8.dp)),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Build,
+                            contentDescription = null,
+                            tint = Color(0xFF93C5FD),
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Text(
+                            text = hud.tool,
+                            color = Color(0xFFDBEAFE),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+
+            hud.weather?.let {
+                Text(
+                    text = it,
+                    color = Color(0xFF94A3B8),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+
+            hud.location?.let {
+                Text(
+                    text = it,
+                    color = Color(0xFFA7F3D0),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+
+            hud.extra.forEach { (k, v) ->
+                Text(
+                    text = "$k: $v",
+                    color = Color(0xFFCBD5E1),
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HudBarChip(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    tint: Color,
+    label: String,
+    fraction: Float,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(15.dp),
+        )
+        Box(
+            modifier = Modifier
+                .width(68.dp)
+                .height(8.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(Color(0xFF1E293B)),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(fraction)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(tint),
+            )
+        }
+        Text(
+            text = label,
+            color = Color(0xFFE2E8F0),
+            fontSize = 11.sp,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.SemiBold,
+        )
+    }
+}
+
+@Composable
+private fun NativeToastOverlay(text: String) {
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = Color(0xFF0E1B26).copy(alpha = 0.92f),
+        shadowElevation = 6.dp,
+        modifier = Modifier
+            .widthIn(max = 460.dp)
+            .border(1.dp, Color(0xFF34D399).copy(alpha = 0.55f), RoundedCornerShape(999.dp))
+            .testTag("native_toast_overlay"),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.NotificationsActive,
+                contentDescription = null,
+                tint = Color(0xFF34D399),
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = text,
+                color = Color.White,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun NativePromptOverlay(text: String) {
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = Color(0xFF0D1A24).copy(alpha = 0.90f),
+        shadowElevation = 6.dp,
+        modifier = Modifier
+            .widthIn(max = 420.dp)
+            .border(1.2.dp, Color(0xFF38BDF8).copy(alpha = 0.70f), RoundedCornerShape(999.dp))
+            .testTag("native_prompt_overlay"),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.TouchApp,
+                contentDescription = null,
+                tint = Color(0xFF38BDF8),
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = text,
+                color = Color(0xFFF1F5F9),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun NativeDialogOverlay(
+    dialog: NativeDialogState,
+    bridge: EngineBridge,
+    onDismiss: () -> Unit,
+) {
+    var portraitBitmap by remember(dialog.portraitPath) { mutableStateOf<ImageBitmap?>(null) }
+
+    LaunchedEffect(dialog.portraitPath) {
+        portraitBitmap = if (dialog.portraitPath.isNotBlank()) {
+            withContext(Dispatchers.IO) {
+                val bytes = bridge.readRomAsset(dialog.portraitPath)
+                if (bytes != null && bytes.isNotEmpty()) {
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                } else null
+            }
+        } else null
+    }
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = Color(0xFF0B141E).copy(alpha = 0.94f),
+        shadowElevation = 10.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 620.dp)
+            .border(1.5.dp, Color(0xFF334E68), RoundedCornerShape(18.dp))
+            .clickable(onClick = onDismiss)
+            .testTag("native_dialog_overlay"),
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            val bmp = portraitBitmap
+            if (bmp != null) {
+                Image(
+                    bitmap = bmp,
+                    contentDescription = dialog.speaker.ifBlank { "NPC portrait" },
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(72.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF162433))
+                        .border(1.dp, Color(0xFF38BDF8).copy(alpha = 0.45f), RoundedCornerShape(12.dp)),
+                )
+            } else if (dialog.speaker.isNotBlank()) {
+                Box(
+                    modifier = Modifier
+                        .size(54.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF162433))
+                        .border(1.dp, Color(0xFF34D399).copy(alpha = 0.45f), RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = dialog.speaker.take(2).uppercase(),
+                        color = Color(0xFF34D399),
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (dialog.speaker.isNotBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = Color(0xFF132A24),
+                        ) {
+                            Text(
+                                text = dialog.speaker,
+                                color = Color(0xFF34D399),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
+                    } else {
+                        Spacer(Modifier.width(1.dp))
+                    }
+
+                    IconButton(onClick = onDismiss) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = stringResource(R.string.cd_close_dialog),
+                            tint = Color(0xFF94A3B8),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+
+                Text(
+                    text = dialog.text,
+                    color = Color(0xFFF1F5F9),
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                )
+
+                if (dialog.hint.isNotBlank()) {
+                    Text(
+                        text = dialog.hint,
+                        color = Color(0xFF94A3B8),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+            }
         }
     }
 }

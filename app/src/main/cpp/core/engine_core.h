@@ -48,6 +48,7 @@ public:
 
     EngineTelemetry GetTelemetry() const;
     std::string GetLastError() const;
+    bool ReadAssetBytes(const std::string& rel_path, std::vector<uint8_t>& out_bytes) const;
 
 private:
     bool InitEgl(ANativeWindow* window);
@@ -60,6 +61,8 @@ private:
     HostCallbacks callbacks_;
 
     MyRomVfs vfs_;
+    mutable std::mutex vfs_mutex_;
+    std::atomic<bool> vfs_ready_{false};
     RomManifest manifest_{};
     GlRenderer renderer_;
     AudioEngine audio_;
