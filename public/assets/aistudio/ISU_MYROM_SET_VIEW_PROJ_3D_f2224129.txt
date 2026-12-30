@@ -1,0 +1,69 @@
+========================================================================
+LAPORAN ISU & PERMINTAAN DOKUMENTASI API — MYROM ENGINE (zelda_grass.myrom)
+========================================================================
+
+STATUS SAAT UJI COBA DI HP ANDROID:
+- File ROM `.myrom` (`MYROM1`, 11 aset, CRC32 0x8646524F) BERHASIL dimuat!
+- Header HUD terbaca: "ROM  59 FPS · 155 MB · 960x540"
+- `on_init()` berjalan tanpa crash (shader, tekstur, model GLB, & instance buffer terbaca).
+- Error muncul di `on_draw()` (mode aman "LUAJIT RUNTIME ERROR (NO CRASH)"):
+
+--- LOG ERROR DARI SCREENSHOT ---
+Error in on_draw():
+main.lua:428: bad argument #1 to 'set_view_proj_3d' (table expected, got number)
+stack traceback:
+  [C]: in function 'set_view_proj_3d'
+  main.lua:428: in function <main.lua:422>
+---------------------------------
+
+1. PENYEBAB UTAMA
+Di dokumen `ROM_BUILD.md`, daftar API hanya menulis nama fungsi `gfx.set_view_proj_3d`
+tanpa menuliskan tipe parameter yang diharapkan.
+- ROM `main.lua` memanggil 7 angka:
+  gfx.set_view_proj_3d(cx, cy, cz, target_x, target_y, target_z, fov)
+- Implementasi C++ `MyRom Engine` ternyata mengharapkan **table (array 16 float / mat4)**
+  sebagai argumen #1 (misalnya `set_view_proj_3d(vp_mat4)` atau `(view_mat4, proj_mat4)`).
+
+2. PERMINTAAN PERBAIKAN / KLARIFIKASI DI MYROM ENGINE (C++ & ROM_BUILD.md)
+Mohon periksa binding LuaJIT C++ di `app/src/main/cpp/` dan dokumentasikan signature
+persisnya di `ROM_BUILD.md`:
+  a. `gfx.set_view_proj_3d(...)`:
+     - Apakah menerima 1 tabel `mat4` (`proj * view`, 16 float column-major)
+       ataukah 2 tabel `(view_mat4, proj_mat4)`?
+     - Apakah indeks tabel mulai dari 1..16 (standar Lua)?
+  b. `gfx.create_shader(vs, fs)` + `gfx.draw_instanced(...)` + `gfx.draw_mesh(...)`:
+     - Mohon cantumkan nama persis `layout(location = ...)` vertex attribute
+       (`aPos`, `aNormal`, `aUv`, `aInstModel`, `aInstTint`).
+     - Mohon cantumkan nama uniform bawaan yang otomatis di-bind engine
+       (`uViewProj` / `uVP` / `uMVP`, `uModel`, `uTex0`, dll).
+  c. `gfx.set_uniform_1f` / `gfx.set_uniform_4f`:
+     - Mohon konfirmasi urutan argumen: `(shader_id, name, v)` vs `(name, v)`.
+  d. `gfx.draw_text(font_id, ...)`:
+     - Apakah `font_id = 0` valid (font default built-in) atau wajib panggil `load_font` dulu?
+
+3. CATATAN UI MINOR DARI SCREENSHOT (MYROM ENGINE)
+- Label tombol virtual terpotong di tepi lingkaran tombol:
+  "WAKTU" -> "WAKT", "RESET" -> "RESE", "TINGGI+" -> "TING",
+  "ANGIN" -> "ANGI", "PADAT" -> "PADA".
+  Saran perbaikan di UI Jetpack Compose / overlay tombol:
+  gunakan `maxLines = 1` + auto-scale `fontSize` (atau `9.sp–10.sp` bila `label.length > 3`).
+- Saran fitur debug tambahan:
+  tambahkan tombol **"Copy Error"** pada dialog `LUAJIT RUNTIME ERROR (NO CRASH)`
+  supaya log error di HP mudah disalin & dikirim.
+
+4. STATUS PERBAIKAN DI SISI ROM (`zelda_grass.myrom`)
+- `main.lua` sudah diperbarui untuk mengirim tabel `mat4` 16 float (column-major)
+  ke `gfx.set_view_proj_3d(vp_mat4)` dengan fallback `pcall` ke `(view_mat4, proj_mat4)`.
+- Label tombol di `rom.json` sudah dipendekkan ("JAM", "LOD", "T+", "RST", "T-", "ANG", "PDT", "CUL")
+  agar tidak terpotong di layar HP.
+
+========================================================================
+TUGAS UNTUK AI / DEVELOPER MYROM ENGINE:
+Tolong cek file binding Lua C++ (`set_view_proj_3d`, `create_shader`,
+`draw_instanced`, `draw_mesh`, `set_uniform_1f/4f`) lalu:
+1. Perbarui `ROM_BUILD.md` dengan signature & contoh lengkap setiap fungsi API.
+2. Perbaiki ukuran font / pemotongan teks pada label tombol virtual gamepad.
+3. Tambahkan tombol "Copy Error" pada dialog LuaJIT Runtime Error.
+4. (Opsional) Jika `set_view_proj_3d` ingin mendukung 7 angka lookAt juga,
+   tambahkan overload `if (lua_isnumber(L, 1)) ...` agar ramah bagi ROM pemula.
+========================================================================

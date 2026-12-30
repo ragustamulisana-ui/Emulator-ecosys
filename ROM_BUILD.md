@@ -162,13 +162,86 @@ if __name__ == "__main__":
 - `on_draw()` — **Pass 1** (Main FBO resolusi internal).
 - `on_draw_glow()` — **Pass 2** (Light FBO 1/4 resolusi, additive blending).
 
-### Modul Built-in
-- **`gfx`**: `load_texture(path, linear)`, `load_font(ttf_path, px)`, `draw_sprite(...)`, `draw_text(font_id, text, x, y, scale, r, g, b, a)`, `measure_text(font_id, text, scale)`, `create_instanced_mesh(glb_path, max_instances)`, `update_instance_buffer(mesh_id, ptr_or_table, count, float_count)`, `draw_instanced(mesh_id, tex_id, shader_id, count)`, `draw_mesh(mesh_id, model_mat4, tex_id, shader_id, r, g, b, a)`, `set_fog(r, g, b, start, end)`, `create_shader(vs, fs)`, `set_uniform_1f/4f`, `create_fbo`, `bind_fbo`, `set_lut`, `set_view_proj_3d`.
-- **`phys`**: `aabb_overlap(ax0..az1, bx0..bz1)`, `sphere_overlap(x1,y1,z1,r1, x2,y2,z2,r2)`, `ray_aabb(ox,oy,oz, dx,dy,dz, minx..maxz)`.
-- **`input`**: `is_button_down(mask)`, `get_left_stick()`, `get_touch(idx)`.
-- **`audio`**: `play_bgm(path, loop, vol)`, `stop_bgm()`, `load_sfx(path)`, `play_sfx(id, vol)`.
-- **`sys`**: `save_json(key, json)`, `load_json(key)`, `vibrate(ms)`, `get_fps()`, `get_memory_kb()`.
-- **`net`**: `http_get(url, cb)`, `http_post(url, body, cb)` — async via JNI `OkHttp`.
+### Modul Built-in (Signature Persis Sesuai C++ Binding)
+
+#### 1. `gfx` — Kamera, Shader, Tekstur, Mesh Instancing, Sprite & Teks
+
+- **`gfx.set_view_proj_3d(...)`** — mendukung **3 overload**:
+  1. `gfx.set_view_proj_3d(vp_mat4)` — 1 tabel Lua isi **16 float** (`1..16`, *column-major*, `proj * view`).
+  2. `gfx.set_view_proj_3d(view_mat4, proj_mat4)` — 2 tabel Lua isi **16 float** masing-masing (engine otomatis mengalikan `proj * view`).
+  3. `gfx.set_view_proj_3d(cx, cy, cz, tx, ty, tz, fov_deg [, near, far, aspect])` — kamera *lookAt + perspective* langsung dari angka (`near` default `0.1`, `far` default `250.0`, `aspect` default `internal_w / internal_h`).
+- **`gfx.load_texture(path [, linear=true]) -> tex_id | (nil, err)`**
+  - Mendukung `.ktx` (ETC2 / ASTC LDR) maupun `.png` / `.jpg` (`stb_image.h`).
+- **`gfx.draw_sprite(tex_id, x, y, w, h [, r=1, g=1, b=1, a=1])`**
+  - Koordinat layar dalam resolusi internal `rom.json` (default `960x540`, origin kiri-atas). `tex_id = 0` menggambar quad putih solid dengan warna tint `r,g,b,a`.
+- **`gfx.load_font(ttf_path [, pixel_height=24.0]) -> font_id | (nil, err)`**
+  - **Wajib dipanggil dulu** sebelum `draw_text` (`font_id = 0` **tidak** merender teks / tidak ada font built-in default).
+- **`gfx.draw_text(font_id, text, x, y [, scale=1, r=1, g=1, b=1, a=1])`**
+- **`gfx.measure_text(font_id, text [, scale=1]) -> width_px`**
+- **`gfx.create_instanced_mesh(glb_path [, max_instances=1024]) -> mesh_id | (nil, err)`**
+- **`gfx.update_instance_buffer(mesh_id, ptr_or_table, instance_count [, float_count]) -> boolean`**
+  - Perhatikan urutan argumen: **`instance_count` di argumen ke-3**, `float_count` opsional di argumen ke-4 (default `instance_count * 20`).
+  - Layout per instance = **20 float (80 byte)**: `16 float` matriks `mat4 model` (*column-major*) + `4 float` tint `RGBA`.
+- **`gfx.draw_instanced(mesh_id [, tex_id=0, shader_id=0, count=0])`**
+  - Jika `count = 0`, memakai `instance_count` terakhir dari `update_instance_buffer`.
+- **`gfx.draw_mesh(mesh_id, model_mat4 [, tex_id=0, shader_id=0, r=1, g=1, b=1, a=1])`**
+  - Menggambar 1 mesh menggunakan matriks `model_mat4` (tabel 16 float *column-major*, indeks `1..16`).
+- **`gfx.set_fog(r, g, b, start_dist, end_dist)`**
+  - Fog linear (nonaktif bila `end_dist <= start_dist`).
+- **`gfx.create_shader(vs_src, fs_src) -> shader_id | (nil, err)`**
+- **`gfx.set_uniform_1f(shader_id, name, value)`**
+- **`gfx.set_uniform_4f(shader_id, name, x, y, z, w)`**
+  - Urutan argumen **selalu diawali `shader_id`**, lalu nama uniform `string`, lalu nilainya.
+- **`gfx.create_fbo(width, height [, with_depth=true]) -> fbo_id`**
+- **`gfx.bind_fbo(fbo_id)`** — `fbo_id = 0` kembali ke Main FBO.
+- **`gfx.set_lut(tex_id) -> boolean`** — 2D strip Color LUT `256x16` (`tex_id = 0` untuk menonaktifkan).
+
+#### Kontrak GLSL `#version 300 es` untuk `gfx.create_shader(vs, fs)`
+Vertex attribute yang di-bind VAO engine (`draw_instanced` maupun `draw_mesh`):
+```glsl
+// Per-vertex
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec2 aUv;
+
+// Per-instance (divisor = 1, stride = 20 float / 80 byte)
+layout(location = 3) in vec4 iRow0;   // kolom 0 dari mat4 model
+layout(location = 4) in vec4 iRow1;   // kolom 1 dari mat4 model
+layout(location = 5) in vec4 iRow2;   // kolom 2 dari mat4 model
+layout(location = 6) in vec4 iRow3;   // kolom 3 dari mat4 model
+layout(location = 7) in vec4 iColor;  // RGBA tint
+// mat4 model = mat4(iRow0, iRow1, iRow2, iRow3);
+```
+Uniform bawaan yang **otomatis di-bind engine** saat `draw_instanced` / `draw_mesh` (bila dideklarasikan di shader):
+- `uniform mat4 uViewProj;` (dari `gfx.set_view_proj_3d`)
+- `uniform vec3 uLightDir;` (arah matahari default `(0.35, 0.85, 0.42)`)
+- `uniform vec3 uFogColor;` & `uniform vec2 uFogRange;` (dari `gfx.set_fog`)
+- `uniform sampler2D uTex;` (texture unit `0`)
+
+#### 2. `phys` — Helper Kolisi Cepat (2D/3D)
+- `phys.aabb_overlap(ax0, ay0, az0, ax1, ay1, az1, bx0, by0, bz0, bx1, by1, bz1) -> bool`
+- `phys.sphere_overlap(x1, y1, z1, r1, x2, y2, z2, r2) -> bool`
+- `phys.ray_aabb(ox, oy, oz, dx, dy, dz, minx, miny, minz, maxx, maxy, maxz) -> hit [, dist]`
+
+#### 3. `input`, `audio`, `sys`, `net`
+- **`input`**:
+  - `input.is_button_down(mask) -> bool` (`A=1, B=2, X=4, Y=8, UP=16, DOWN=32, LEFT=64, RIGHT=128, L1=256, R1=512, START=1024, SELECT=2048`)
+  - `input.get_left_stick() -> lx, ly` (`-1.0 .. 1.0`)
+  - `input.get_touch(idx) -> down [, x, y]` (`idx = 0..9`)
+- **`audio`**:
+  - `audio.play_bgm(path [, loop=true, vol=0.8]) -> bool`
+  - `audio.stop_bgm()`
+  - `audio.load_sfx(path) -> sfx_id`
+  - `audio.play_sfx(sfx_id [, vol=1.0])`
+- **`sys`**:
+  - `sys.save_json(key, json_str) -> bool`
+  - `sys.load_json(key) -> string | nil`
+  - `sys.vibrate([ms=30])`
+  - `sys.get_fps() -> number`
+  - `sys.get_memory_kb() -> integer`
+- **`net`**:
+  - `net.http_get(url, callback) -> req_id` (`callback(status_code, body, err_or_nil)`)
+  - `net.http_post(url, body, callback) -> req_id`
 
 ### Jalur Cepat Hardware Instancing (LuaJIT FFI)
 ```lua

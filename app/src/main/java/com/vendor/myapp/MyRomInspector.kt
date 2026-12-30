@@ -90,6 +90,43 @@ object MyRomInspector {
         }
     }
 
+    data class RomManifestMeta(
+        val romId: String,
+        val title: String,
+        val resolution: String,
+    )
+
+    /**
+     * Reads ONLY `rom.json` from a `.myrom` archive (uncompressed TOC entry) or Dev folder
+     * without loading the full archive into RAM.
+     */
+    fun readManifestMeta(fileOrDir: File, header: MyRomHeaderInfo? = null): RomManifestMeta? = runCatching {
+        val jsonText: String = if (fileOrDir.isDirectory) {
+            val mf = File(fileOrDir, "rom.json")
+            if (!mf.exists()) return null
+            mf.readText(Charsets.UTF_8)
+        } else {
+            val hdr = header ?: inspect(fileOrDir).getOrNull() ?: return null
+            val entry = hdr.entries.firstOrNull { it.path.equals("rom.json", ignoreCase = true) } ?: return null
+            if (entry.compression != 0 || entry.compressedSize <= 0L || entry.compressedSize > 262_144L) return null
+            val bytes = ByteArray(entry.compressedSize.toInt())
+            RandomAccessFile(fileOrDir, "r").use { raf ->
+                raf.seek(entry.offset)
+                raf.readFully(bytes)
+            }
+            String(bytes, Charsets.UTF_8)
+        }
+        val obj = JSONObject(jsonText)
+        val fallback = fileOrDir.nameWithoutExtension.ifBlank { fileOrDir.name }
+        val w = obj.optInt("internal_width", 960).coerceAtLeast(160)
+        val h = obj.optInt("internal_height", 540).coerceAtLeast(90)
+        RomManifestMeta(
+            romId = obj.optString("rom_id", fallback),
+            title = obj.optString("title", fallback).ifBlank { fallback },
+            resolution = "${w}x${h}",
+        )
+    }.getOrNull()
+
     /**
      * Unpacks the bundled reference Dev Mode sample project into app-private filesDir so
      * GamePlayerActivity can launch it in Dev Mode or pack it into a real MYROM1 binary.

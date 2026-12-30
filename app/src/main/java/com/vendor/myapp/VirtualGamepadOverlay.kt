@@ -49,6 +49,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -391,12 +393,26 @@ private fun FacePadButton(
             },
         contentAlignment = Alignment.Center,
     ) {
+        val scaleFactor = if (buttonSize < 52.dp) 0.9f else 1.0f
+        val adaptiveSp = when {
+            label.length <= 1 -> 16f
+            label.length == 2 -> 13f
+            label.length == 3 -> 11f
+            label.length == 4 -> 9.5f
+            label.length == 5 -> 8.5f
+            else -> 7.5f
+        } * scaleFactor
         Text(
-            text = label.take(4),
+            text = label,
             color = if (pressed) Color.White else accent,
-            fontSize = if (label.length > 2) 10.sp else 15.sp,
+            fontSize = adaptiveSp.sp,
             fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
             style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.padding(horizontal = 4.dp),
         )
     }
 }

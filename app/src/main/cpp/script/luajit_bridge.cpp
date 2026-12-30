@@ -4,6 +4,7 @@
 #include "core/myrom_vfs.h"
 #include "gfx/gl_renderer.h"
 
+#include <cmath>
 #include <cstring>
 
 extern "C" {
@@ -222,17 +223,117 @@ int l_gfx_set_lut(lua_State* L) {
     return 1;
 }
 
-int l_gfx_set_view_proj_3d(lua_State* L) {
-    auto* r = GetRegPtr<GlRenderer>(L, "MYENGINE_RENDERER_PTR");
-    luaL_checktype(L, 1, LUA_TTABLE);
-    float m[16]{};
+static void Mat4MulColMajor(float out[16], const float a[16], const float b[16]) {
+    for (int col = 0; col < 4; ++col) {
+        for (int row = 0; row < 4; ++row) {
+            out[col * 4 + row] =
+                a[0 * 4 + row] * b[col * 4 + 0] +
+                a[1 * 4 + row] * b[col * 4 + 1] +
+                a[2 * 4 + row] * b[col * 4 + 2] +
+                a[3 * 4 + row] * b[col * 4 + 3];
+        }
+    }
+}
+
+static void Mat4LookAt(float out[16],
+                       float ex, float ey, float ez,
+                       float tx, float ty, float tz,
+                       float ux, float uy, float uz) {
+    float fx = tx - ex, fy = ty - ey, fz = tz - ez;
+    float flen = std::sqrt(fx * fx + fy * fy + fz * fz);
+    if (flen < 1e-6f) { fz = -1.0f; flen = 1.0f; }
+    fx /= flen; fy /= flen; fz /= flen;
+
+    // Fallback up vector if view direction is nearly parallel to world up
+    const float dot_fu = std::fabs(fx * ux + fy * uy + fz * uz);
+    if (dot_fu > 0.999f) { ux = 0.0f; uy = 0.0f; uz = 1.0f; }
+
+    float sx = fy * uz - fz * uy;
+    float sy = fz * ux - fx * uz;
+    float sz = fx * uy - fy * ux;
+    float slen = std::sqrt(sx * sx + sy * sy + sz * sz);
+    if (slen < 1e-6f) { sx = 1.0f; sy = 0.0f; sz = 0.0f; slen = 1.0f; }
+    sx /= slen; sy /= slen; sz /= slen;
+
+    const float rx = sy * fz - sz * fy;
+    const float ry = sz * fx - sx * fz;
+    const float rz = sx * fy - sy * fx;
+
+    out[0] = sx;  out[4] = sy;  out[8]  = sz;  out[12] = -(sx * ex + sy * ey + sz * ez);
+    out[1] = rx;  out[5] = ry;  out[9]  = rz;  out[13] = -(rx * ex + ry * ey + rz * ez);
+    out[2] = -fx; out[6] = -fy; out[10] = -fz; out[14] = (fx * ex + fy * ey + fz * ez);
+    out[3] = 0.0f; out[7] = 0.0f; out[11] = 0.0f; out[15] = 1.0f;
+}
+
+static void Mat4Perspective(float out[16], float fov_deg, float aspect, float znear, float zfar) {
+    std::memset(out, 0, sizeof(float) * 16);
+    const float clamped_fov = (fov_deg < 1.0f) ? 1.0f : (fov_deg > 170.0f ? 170.0f : fov_deg);
+    const float f = 1.0f / std::tan(clamped_fov * 0.5f * 3.14159265358979323846f / 180.0f);
+    const float safe_aspect = (aspect > 0.01f) ? aspect : (16.0f / 9.0f);
+    const float zn = (znear > 0.001f) ? znear : 0.1f;
+    const float zf = (zfar > zn + 0.01f) ? zfar : (zn + 100.0f);
+    out[0]  = f / safe_aspect;
+    out[5]  = f;
+    out[10] = (zf + zn) / (zn - zf);
+    out[11] = -1.0f;
+    out[14] = (2.0f * zf * zn) / (zn - zf);
+}
+
+static bool ReadLuaMat4(lua_State* L, int idx, float out[16]) {
+    if (!lua_istable(L, idx)) return false;
     for (int i = 1; i <= 16; ++i) {
-        lua_rawgeti(L, 1, i);
-        m[i - 1] = static_cast<float>(lua_tonumber(L, -1));
+        lua_rawgeti(L, idx, i);
+        out[i - 1] = static_cast<float>(lua_tonumber(L, -1));
         lua_pop(L, 1);
     }
-    r->SetViewProj3D(m);
-    return 0;
+    return true;
+}
+
+// Accepts:
+//   1) gfx.set_view_proj_3d(vp_mat4)                          — 1 table of 16 floats (column-major)
+//   2) gfx.set_view_proj_3d(view_mat4, proj_mat4)             — 2 tables, multiplies proj * view
+//   3) gfx.set_view_proj_3d(cx, cy, cz, tx, ty, tz, fov_deg [, near, far, aspect]) — lookAt + perspective
+int l_gfx_set_view_proj_3d(lua_State* L) {
+    auto* r = GetRegPtr<GlRenderer>(L, "MYENGINE_RENDERER_PTR");
+    const int argc = lua_gettop(L);
+
+    if (argc >= 1 && lua_istable(L, 1)) {
+        if (argc >= 2 && lua_istable(L, 2)) {
+            float view[16]{}, proj[16]{}, vp[16]{};
+            ReadLuaMat4(L, 1, view);
+            ReadLuaMat4(L, 2, proj);
+            Mat4MulColMajor(vp, proj, view);
+            r->SetViewProj3D(vp);
+        } else {
+            float vp[16]{};
+            ReadLuaMat4(L, 1, vp);
+            r->SetViewProj3D(vp);
+        }
+        return 0;
+    }
+
+    if (argc >= 7 && lua_isnumber(L, 1)) {
+        const float cx = static_cast<float>(luaL_checknumber(L, 1));
+        const float cy = static_cast<float>(luaL_checknumber(L, 2));
+        const float cz = static_cast<float>(luaL_checknumber(L, 3));
+        const float tx = static_cast<float>(luaL_checknumber(L, 4));
+        const float ty = static_cast<float>(luaL_checknumber(L, 5));
+        const float tz = static_cast<float>(luaL_checknumber(L, 6));
+        const float fov = static_cast<float>(luaL_checknumber(L, 7));
+        const float znear = static_cast<float>(luaL_optnumber(L, 8, 0.1));
+        const float zfar = static_cast<float>(luaL_optnumber(L, 9, 250.0));
+        const float default_aspect = static_cast<float>(r->InternalWidth()) /
+                                     static_cast<float>(r->InternalHeight() > 0 ? r->InternalHeight() : 1);
+        const float aspect = static_cast<float>(luaL_optnumber(L, 10, default_aspect));
+        float view[16]{}, proj[16]{}, vp[16]{};
+        Mat4LookAt(view, cx, cy, cz, tx, ty, tz, 0.0f, 1.0f, 0.0f);
+        Mat4Perspective(proj, fov, aspect, znear, zfar);
+        Mat4MulColMajor(vp, proj, view);
+        r->SetViewProj3D(vp);
+        return 0;
+    }
+
+    return luaL_error(L, "set_view_proj_3d expects (vp_mat4), (view_mat4, proj_mat4), or (cx, cy, cz, tx, ty, tz, fov_deg [, near, far, aspect])");
 }
 
 // ======================== audio.* ========================

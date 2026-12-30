@@ -1,10 +1,13 @@
 package com.vendor.myapp
 
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.view.InputDevice
+import android.widget.Toast
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.SurfaceHolder
@@ -28,6 +31,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -41,6 +45,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Gamepad
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Terminal
@@ -62,6 +67,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -109,6 +115,7 @@ class GamePlayerActivity : ComponentActivity() {
             MyRomInspector.inspect(File(romPath)).getOrNull()
         } else null
 
+        val initialSettings = RomLibraryStore.loadSettings(this)
         setContent {
             MaterialTheme {
                 PlayerScreen(
@@ -116,6 +123,7 @@ class GamePlayerActivity : ComponentActivity() {
                     romPath = romPath,
                     isDevMode = isDevMode,
                     romHeader = initialInspect,
+                    initialSettings = initialSettings,
                     onExit = { finish() },
                 )
             }
@@ -213,13 +221,16 @@ private fun PlayerScreen(
     romPath: String,
     isDevMode: Boolean,
     romHeader: MyRomHeaderInfo?,
+    initialSettings: EngineSettings,
     onExit: () -> Unit,
 ) {
+    val context = LocalContext.current
     val luaError by bridge.luaError.collectAsStateWithLifecycle()
     val controlsLayout by bridge.controlsLayout.collectAsStateWithLifecycle()
     val telemetry by bridge.telemetry.collectAsStateWithLifecycle()
-    var showControls by remember { mutableStateOf(true) }
+    var showControls by remember { mutableStateOf(initialSettings.showVirtualGamepad) }
     var lastPressedButton by remember { mutableStateOf("NONE") }
+    var copiedError by remember(luaError) { mutableStateOf(false) }
 
     BackHandler(onBack = onExit)
 
@@ -363,7 +374,7 @@ private fun PlayerScreen(
                 onButtonChanged = { mask, pressed ->
                     bridge.setButtonState(mask, pressed)
                     if (pressed) {
-                        bridge.vibrate(14)
+                        if (initialSettings.hapticsEnabled) bridge.vibrate(14)
                         lastPressedButton = "0x${mask.toString(16).uppercase()}"
                     }
                 },
@@ -402,29 +413,31 @@ private fun PlayerScreen(
                     )
                 }
 
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = Color(0xFF0E1720).copy(alpha = 0.82f),
-                    modifier = Modifier.border(1.dp, Color(0xFF233544), RoundedCornerShape(10.dp)),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                if (initialSettings.showTelemetryHud) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0xFF0E1720).copy(alpha = 0.82f),
+                        modifier = Modifier.border(1.dp, Color(0xFF233544), RoundedCornerShape(10.dp)),
                     ) {
-                        Text(
-                            text = if (isDevMode) "DEV" else "ROM",
-                            color = if (isDevMode) Color(0xFFFBBF24) else Color(0xFF34D399),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace,
-                        )
-                        Text(
-                            text = "${telemetry.fps.toInt()} FPS · ${telemetry.memoryKb / 1024} MB · ${telemetry.internalWidth}x${telemetry.internalHeight}",
-                            color = Color(0xFFE2E8F0),
-                            fontSize = 11.sp,
-                            fontFamily = FontFamily.Monospace,
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = if (isDevMode) "DEV" else "ROM",
+                                color = if (isDevMode) Color(0xFFFBBF24) else Color(0xFF34D399),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace,
+                            )
+                            Text(
+                                text = "${telemetry.fps.toInt()} FPS · ${telemetry.memoryKb / 1024} MB · ${telemetry.internalWidth}x${telemetry.internalHeight}",
+                                color = Color(0xFFE2E8F0),
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace,
+                            )
+                        }
                     }
                 }
             }
@@ -526,17 +539,49 @@ private fun PlayerScreen(
                         fontSize = 11.sp,
                         fontFamily = FontFamily.Monospace,
                         lineHeight = 16.sp,
-                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 170.dp)
+                            .verticalScroll(rememberScrollState()),
                     )
                     Spacer(Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         Button(
                             onClick = { bridge.reloadScript() },
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
+                            modifier = Modifier.testTag("error_reload_button"),
                         ) {
                             Text(stringResource(R.string.action_reload_lua), color = Color(0xFF052E16), fontWeight = FontWeight.Bold)
                         }
-                        OutlinedButton(onClick = { bridge.clearError() }) {
+                        OutlinedButton(
+                            onClick = {
+                                val textToCopy = luaError.orEmpty()
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cm.setPrimaryClip(ClipData.newPlainText("MyRom LuaJIT Error", textToCopy))
+                                copiedError = true
+                                Toast.makeText(context, context.getString(R.string.toast_error_copied), Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.testTag("error_copy_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ContentCopy,
+                                contentDescription = null,
+                                tint = Color(0xFF38BDF8),
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (copiedError) stringResource(R.string.action_copied) else stringResource(R.string.action_copy_error),
+                                color = Color(0xFF38BDF8),
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { bridge.clearError() },
+                            modifier = Modifier.testTag("error_dismiss_button"),
+                        ) {
                             Text(stringResource(R.string.action_clear_error), color = Color.White)
                         }
                     }
