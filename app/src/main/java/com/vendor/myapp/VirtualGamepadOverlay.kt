@@ -1,6 +1,5 @@
 package com.vendor.myapp
 
-import android.view.MotionEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -32,13 +31,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -46,7 +43,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -541,7 +537,41 @@ private fun parseHexColor(hex: String): Color = runCatching {
     Color(android.graphics.Color.parseColor(hex))
 }.getOrDefault(Color(0xFF2EE6A6))
 
-@OptIn(ExperimentalComposeUiApi::class)
+private fun Modifier.padButtonTouch(
+    onPressedChange: (Boolean) -> Unit,
+): Modifier = this.pointerInput(Unit) {
+    awaitPointerEventScope {
+        var activeId: PointerId? = null
+        try {
+            while (true) {
+                val event = awaitPointerEvent()
+                val changes = event.changes
+                if (activeId == null) {
+                    val down = changes.firstOrNull { it.pressed && !it.previousPressed }
+                    if (down != null) {
+                        activeId = down.id
+                        down.consume()
+                        onPressedChange(true)
+                    }
+                } else {
+                    val active = changes.firstOrNull { it.id == activeId }
+                    if (active == null || !active.pressed) {
+                        active?.consume()
+                        activeId = null
+                        onPressedChange(false)
+                    } else {
+                        active.consume()
+                    }
+                }
+            }
+        } finally {
+            if (activeId != null) {
+                onPressedChange(false)
+            }
+        }
+    }
+}
+
 @Composable
 private fun GamepadIconButton(
     icon: ImageVector,
@@ -551,7 +581,6 @@ private fun GamepadIconButton(
     onPressedChange: (Boolean) -> Unit,
 ) {
     var pressed by remember { mutableStateOf(false) }
-    var activePointerId by remember { mutableIntStateOf(MotionEvent.INVALID_POINTER_ID) }
     val currentOnPressedChange by rememberUpdatedState(onPressedChange)
 
     DisposableEffect(Unit) {
@@ -571,39 +600,10 @@ private fun GamepadIconButton(
             .border(1.5.dp, border, RoundedCornerShape(14.dp))
             .testTag(tag)
             .semantics { contentDescription = contentDesc }
-            .pointerInteropFilter { ev ->
-                when (ev.actionMasked) {
-                    MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
-                        val pid = ev.getPointerId(ev.actionIndex)
-                        if (activePointerId == MotionEvent.INVALID_POINTER_ID) {
-                            activePointerId = pid
-                            if (!pressed) {
-                                pressed = true
-                                currentOnPressedChange(true)
-                            }
-                        }
-                        true
-                    }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
-                        val pid = ev.getPointerId(ev.actionIndex)
-                        if (pid == activePointerId) {
-                            activePointerId = MotionEvent.INVALID_POINTER_ID
-                            if (pressed) {
-                                pressed = false
-                                currentOnPressedChange(false)
-                            }
-                        }
-                        true
-                    }
-                    MotionEvent.ACTION_CANCEL -> {
-                        activePointerId = MotionEvent.INVALID_POINTER_ID
-                        if (pressed) {
-                            pressed = false
-                            currentOnPressedChange(false)
-                        }
-                        true
-                    }
-                    else -> false
+            .padButtonTouch { next ->
+                if (pressed != next) {
+                    pressed = next
+                    currentOnPressedChange(next)
                 }
             },
         contentAlignment = Alignment.Center,
@@ -617,7 +617,6 @@ private fun GamepadIconButton(
     }
 }
 
-@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun FacePadButton(
     label: String,
@@ -628,7 +627,6 @@ private fun FacePadButton(
     onPressedChange: (Boolean) -> Unit,
 ) {
     var pressed by remember { mutableStateOf(false) }
-    var activePointerId by remember { mutableIntStateOf(MotionEvent.INVALID_POINTER_ID) }
     val currentOnPressedChange by rememberUpdatedState(onPressedChange)
 
     DisposableEffect(Unit) {
@@ -648,39 +646,10 @@ private fun FacePadButton(
             .border(2.dp, border, CircleShape)
             .testTag(tag)
             .semantics { contentDescription = contentDesc }
-            .pointerInteropFilter { ev ->
-                when (ev.actionMasked) {
-                    MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
-                        val pid = ev.getPointerId(ev.actionIndex)
-                        if (activePointerId == MotionEvent.INVALID_POINTER_ID) {
-                            activePointerId = pid
-                            if (!pressed) {
-                                pressed = true
-                                currentOnPressedChange(true)
-                            }
-                        }
-                        true
-                    }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
-                        val pid = ev.getPointerId(ev.actionIndex)
-                        if (pid == activePointerId) {
-                            activePointerId = MotionEvent.INVALID_POINTER_ID
-                            if (pressed) {
-                                pressed = false
-                                currentOnPressedChange(false)
-                            }
-                        }
-                        true
-                    }
-                    MotionEvent.ACTION_CANCEL -> {
-                        activePointerId = MotionEvent.INVALID_POINTER_ID
-                        if (pressed) {
-                            pressed = false
-                            currentOnPressedChange(false)
-                        }
-                        true
-                    }
-                    else -> false
+            .padButtonTouch { next ->
+                if (pressed != next) {
+                    pressed = next
+                    currentOnPressedChange(next)
                 }
             },
         contentAlignment = Alignment.Center,
@@ -709,7 +678,6 @@ private fun FacePadButton(
     }
 }
 
-@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun PillPadButton(
     label: String,
@@ -719,7 +687,6 @@ private fun PillPadButton(
     onPressedChange: (Boolean) -> Unit,
 ) {
     var pressed by remember { mutableStateOf(false) }
-    var activePointerId by remember { mutableIntStateOf(MotionEvent.INVALID_POINTER_ID) }
     val currentOnPressedChange by rememberUpdatedState(onPressedChange)
 
     DisposableEffect(Unit) {
@@ -737,39 +704,10 @@ private fun PillPadButton(
             .border(1.dp, if (pressed) Color(0xFF34D399) else Color(0xFF475569), RoundedCornerShape(24.dp))
             .testTag(tag)
             .semantics { contentDescription = contentDesc }
-            .pointerInteropFilter { ev ->
-                when (ev.actionMasked) {
-                    MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
-                        val pid = ev.getPointerId(ev.actionIndex)
-                        if (activePointerId == MotionEvent.INVALID_POINTER_ID) {
-                            activePointerId = pid
-                            if (!pressed) {
-                                pressed = true
-                                currentOnPressedChange(true)
-                            }
-                        }
-                        true
-                    }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
-                        val pid = ev.getPointerId(ev.actionIndex)
-                        if (pid == activePointerId) {
-                            activePointerId = MotionEvent.INVALID_POINTER_ID
-                            if (pressed) {
-                                pressed = false
-                                currentOnPressedChange(false)
-                            }
-                        }
-                        true
-                    }
-                    MotionEvent.ACTION_CANCEL -> {
-                        activePointerId = MotionEvent.INVALID_POINTER_ID
-                        if (pressed) {
-                            pressed = false
-                            currentOnPressedChange(false)
-                        }
-                        true
-                    }
-                    else -> false
+            .padButtonTouch { next ->
+                if (pressed != next) {
+                    pressed = next
+                    currentOnPressedChange(next)
                 }
             },
         contentAlignment = Alignment.Center,

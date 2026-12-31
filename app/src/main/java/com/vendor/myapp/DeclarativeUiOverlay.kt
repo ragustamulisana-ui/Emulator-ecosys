@@ -237,6 +237,7 @@ fun DeclarativeUiOverlay(
             bridge = bridge,
             onEvent = onEvent,
             boxScope = this,
+            isRoot = true,
         )
     }
 }
@@ -249,10 +250,18 @@ private fun RenderDeclarativeNode(
     boxScope: BoxScope? = null,
     rowScope: RowScope? = null,
     colScope: ColumnScope? = null,
+    isRoot: Boolean = false,
 ) {
     if (!node.boolProp("visible", true)) return
 
     var mod = buildBaseModifier(node, boxScope, rowScope, colScope)
+    if (isRoot &&
+        (node.type == "box" || node.type == "container" || node.type == "overlay" || node.type == "safe_area") &&
+        !node.props.containsKey("width") &&
+        !node.props.containsKey("height")
+    ) {
+        mod = mod.fillMaxSize()
+    }
 
     when (node.type) {
         "box", "container", "overlay", "safe_area" -> {
@@ -960,7 +969,13 @@ private fun applyMarginOnly(node: DeclarativeNode): Modifier {
     val margin = node.floatProp("margin", 0f)
     val mh = node.floatProp("margin_h", margin)
     val mv = node.floatProp("margin_v", margin)
-    return if (mh > 0f || mv > 0f) Modifier.padding(horizontal = mh.dp, vertical = mv.dp) else Modifier
+    val start = node.floatProp("margin_start", node.floatProp("margin_left", mh))
+    val end = node.floatProp("margin_end", node.floatProp("margin_right", mh))
+    val top = node.floatProp("margin_top", mv)
+    val bottom = node.floatProp("margin_bottom", mv)
+    return if (start > 0f || end > 0f || top > 0f || bottom > 0f) {
+        Modifier.padding(start = start.dp, top = top.dp, end = end.dp, bottom = bottom.dp)
+    } else Modifier
 }
 
 private fun applySizingAndMargin(

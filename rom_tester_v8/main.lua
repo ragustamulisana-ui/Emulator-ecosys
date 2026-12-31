@@ -97,6 +97,8 @@ local orb_pos = { x = -3.8, y = 1.1, z = 4.2, r = 1.05 }
 
 local elapsed = 0.0
 local hud_timer = 0.0
+local prompt_timer = 6.0
+local prompt_visible = true
 local last_check_summary = "Siap"
 
 -- Deterministic pseudo-random helper so tree layout stays consistent across runs
@@ -274,6 +276,8 @@ local function rebuild_panel()
     if not panel_open then
         ui.set_screen({
             type = "box",
+            width = "fill",
+            height = "fill",
             children = {
                 {
                     id = "btn_open_menu",
@@ -283,7 +287,8 @@ local function rebuild_panel()
                     bg = "#0F172A",
                     color = "#2EE6A6",
                     align = "top_end",
-                    margin = 12,
+                    margin_top = 58,
+                    margin_end = 12,
                 }
             }
         })
@@ -292,71 +297,82 @@ local function rebuild_panel()
 
     ui.set_screen({
         type = "box",
+        width = "fill",
+        height = "fill",
         children = {
             {
                 type = "card",
                 align = "center_end",
-                width = 290,
+                width = 280,
                 padding = 12,
-                margin = 10,
-                bg = "#0B1220E6",
-                border = "#1E293B",
+                margin_top = 56,
+                margin_end = 12,
+                margin_bottom = 12,
+                bg = "#E60B1220",
+                border_color = "#1E293B",
                 radius = 16,
                 children = {
                     {
                         type = "row",
-                        fill_width = true,
-                        justify = "space_between",
-                        align = "center",
+                        width = "fill",
+                        align = "space_between",
+                        valign = "center",
                         children = {
-                            { type = "text", text = "MyROM Tester v8", size = 15, weight = "bold", color = "#2EE6A6" },
+                            { type = "text", text = "MyROM Tester v8", size = 14, weight = "bold", color = "#2EE6A6" },
                             { id = "btn_close_menu", type = "button", text = "TUTUP", variant = "outlined", color = "#CBD5E1" },
                         }
                     },
                     { type = "divider" },
-                    { type = "text", text = "Preset Kualitas:", size = 12, color = "#94A3B8" },
                     {
-                        type = "row",
-                        gap = 6,
+                        type = "scroll",
+                        direction = "vertical",
+                        gap = 8,
                         children = {
-                            { id = "q_low", type = "button", text = "LOW", variant = (quality_order[quality_idx] == "low") and "filled" or "outlined" },
-                            { id = "q_bal", type = "button", text = "BAL", variant = (quality_order[quality_idx] == "balanced") and "filled" or "outlined" },
-                            { id = "q_hi",  type = "button", text = "HIGH", variant = (quality_order[quality_idx] == "high") and "filled" or "outlined" },
+                            { type = "text", text = "Preset Kualitas (" .. last_check_summary .. "):", size = 11, color = "#94A3B8" },
+                            {
+                                type = "row",
+                                gap = 6,
+                                children = {
+                                    { id = "q_low", type = "button", text = "LOW", variant = (quality_order[quality_idx] == "low") and "filled" or "outlined" },
+                                    { id = "q_bal", type = "button", text = "BAL", variant = (quality_order[quality_idx] == "balanced") and "filled" or "outlined" },
+                                    { id = "q_hi",  type = "button", text = "HIGH", variant = (quality_order[quality_idx] == "high") and "filled" or "outlined" },
+                                }
+                            },
+                            {
+                                id = "sl_scale",
+                                type = "slider",
+                                label = "Render Scale",
+                                min = 0.55,
+                                max = 1.0,
+                                value = render_scale,
+                                color = "#2EE6A6",
+                            },
+                            { id = "tg_auto_scale", type = "toggle", label = "Auto Render Scale", checked = auto_scale },
+                            { id = "tg_fps60",      type = "toggle", label = "Target 60 FPS (off=30)", checked = (target_fps >= 60) },
+                            { id = "tg_shadows",    type = "toggle", label = "Shadow Map 512", checked = shadows_on },
+                            { id = "tg_cull",       type = "toggle", label = "Culling + LOD Chain", checked = culling_on },
+                            { id = "tg_awake",      type = "toggle", label = "Keep Screen On", checked = keep_screen },
+                            { type = "divider" },
+                            {
+                                type = "row",
+                                gap = 6,
+                                children = {
+                                    { id = "btn_save", type = "button", text = "SAVE", variant = "tonal", bg = "#134E4A", color = "#5EEAD4" },
+                                    { id = "btn_load", type = "button", text = "LOAD", variant = "tonal", bg = "#1E3A8A", color = "#93C5FD" },
+                                    { id = "btn_del",  type = "button", text = "DEL",  variant = "tonal", bg = "#4C1D24", color = "#FDA4AF" },
+                                }
+                            },
+                            {
+                                type = "row",
+                                gap = 6,
+                                children = {
+                                    { id = "btn_burst", type = "button", text = "FX BURST", variant = "outlined", color = "#FCD34D" },
+                                    { id = "btn_gc",    type = "button", text = "CLEAN GPU", variant = "outlined", color = "#38BDF8" },
+                                }
+                            },
+                            { id = "btn_check", type = "button", text = "JALANKAN SELF-CHECK", bg = "#2EE6A6", color = "#052E16" },
                         }
-                    },
-                    {
-                        id = "sl_scale",
-                        type = "slider",
-                        label = "Render Scale",
-                        min = 0.55,
-                        max = 1.0,
-                        value = render_scale,
-                        color = "#2EE6A6",
-                    },
-                    { id = "tg_auto_scale", type = "toggle", label = "Auto Render Scale", checked = auto_scale },
-                    { id = "tg_fps60",      type = "toggle", label = "Target 60 FPS (off=30)", checked = (target_fps >= 60) },
-                    { id = "tg_shadows",    type = "toggle", label = "Shadow Map 512", checked = shadows_on },
-                    { id = "tg_cull",       type = "toggle", label = "Culling + LOD Chain", checked = culling_on },
-                    { id = "tg_awake",      type = "toggle", label = "Keep Screen On", checked = keep_screen },
-                    { type = "divider" },
-                    {
-                        type = "row",
-                        gap = 6,
-                        children = {
-                            { id = "btn_save", type = "button", text = "SAVE", variant = "tonal", bg = "#134E4A", color = "#5EEAD4" },
-                            { id = "btn_load", type = "button", text = "LOAD", variant = "tonal", bg = "#1E3A8A", color = "#93C5FD" },
-                            { id = "btn_del",  type = "button", text = "DEL",  variant = "tonal", bg = "#4C1D24", color = "#FDA4AF" },
-                        }
-                    },
-                    {
-                        type = "row",
-                        gap = 6,
-                        children = {
-                            { id = "btn_burst", type = "button", text = "FX BURST", variant = "outlined", color = "#FCD34D" },
-                            { id = "btn_gc",    type = "button", text = "CLEAN GPU", variant = "outlined", color = "#38BDF8" },
-                        }
-                    },
-                    { id = "btn_check", type = "button", text = "JALANKAN SELF-CHECK", bg = "#2EE6A6", color = "#052E16" },
+                    }
                 }
             }
         }
@@ -514,8 +530,21 @@ function on_update(dt)
     elapsed = elapsed + dt
     beacon.pulse = beacon.pulse + dt * 4.0
 
+    -- Auto-hide hint prompt after a few seconds or on first interaction
+    if prompt_visible then
+        prompt_timer = prompt_timer - dt
+        if prompt_timer <= 0.0 then
+            prompt_visible = false
+            ui.prompt("")
+        end
+    end
+
     -- Orbit camera via free-screen drag & pinch zoom
     local dx_cam, dy_cam = input.get_camera_drag()
+    if prompt_visible and (math.abs(dx_cam) > 0.002 or math.abs(dy_cam) > 0.002) then
+        prompt_visible = false
+        ui.prompt("")
+    end
     cam.yaw = cam.yaw - dx_cam * 4.2
     cam.pitch = math.max(0.14, math.min(1.18, cam.pitch + dy_cam * 3.2))
     local pz = input.get_pinch_zoom()
@@ -604,6 +633,10 @@ function on_update(dt)
     -- Screen tap -> 3D ray -> PhysWorld raycast
     local tapped, tx, ty = input.get_tap()
     if tapped then
+        if prompt_visible then
+            prompt_visible = false
+            ui.prompt("")
+        end
         local ox, oy, oz, rdx, rdy, rdz = gfx.screen_to_ray(tx, ty)
         local hit, dist, hx, hy, hz, _, _, _, rtag = phys.raycast(ox, oy, oz, rdx, rdy, rdz, 120.0)
         if hit then
@@ -649,15 +682,13 @@ function on_update(dt)
             position = "top_center",
             compact = true,
             theme = "dark",
-            alpha = 0.82,
-            location = string.format("v%s | %s", tostring(engine.get_version()), quality_order[quality_idx]:upper()),
-            tool = culling_on and "LOD+CULL ON" or "LOD OFF",
+            alpha = 0.80,
+            location = string.format("v%s %s", tostring(engine.get_version()), quality_order[quality_idx]:upper()),
+            tool = culling_on and "CULL ON" or "CULL OFF",
+            inst = tostring(st.instances or 0),
             tris = tostring(st.triangles or 0),
             draws = tostring(st.draw_calls or 0),
-            inst = tostring(st.instances or 0),
-            rss = string.format("%.1fM", (st.rss_kb or 0) / 1024),
-            ray = beacon.active and beacon.tag or "-",
-            hit = player.hit_tag,
+            rss = string.format("%.0fM", (st.rss_kb or 0) / 1024),
         })
     end
 end
@@ -697,13 +728,11 @@ function on_draw()
         gfx.draw_instanced(mesh_tree0, 0, 0, #tree_meta)
     end
 
-    -- Tiny fallback font badge rendered inside Main FBO
-    gfx.draw_text(0, "MyROM Tester v8 | " .. last_check_summary, 14, 514, 1.0, 0.72, 0.95, 0.86, 0.92)
 end
 
 function on_draw_glow()
-    -- Light FBO 1/4 resolution additive glow indicator
-    gfx.draw_sprite(0, 912, 18, 28, 28, 0.18, 0.92, 0.66, 0.50)
+    -- Subtle center glow reticle (confirms Light FBO 1/4 res additive pass without blocking HUD)
+    gfx.draw_sprite(0, 477, 267, 6, 6, 0.22, 0.94, 0.72, 0.45)
 end
 
 function on_pause()

@@ -85,6 +85,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -342,32 +343,72 @@ private fun PlayerScreen(
                                 bridge.onSurfaceDestroyed()
                             }
                         })
-                        setOnTouchListener { _, ev ->
-                            when (ev.actionMasked) {
-                                MotionEvent.ACTION_MOVE -> {
-                                    for (i in 0 until ev.pointerCount) {
-                                        bridge.sendTouch(
-                                            ev.getPointerId(i),
-                                            MotionEvent.ACTION_MOVE,
-                                            ev.getX(i),
-                                            ev.getY(i),
-                                        )
-                                    }
-                                }
-                                else -> {
-                                    val idx = ev.actionIndex
-                                    bridge.sendTouch(
-                                        ev.getPointerId(idx),
-                                        ev.actionMasked,
-                                        ev.getX(idx),
-                                        ev.getY(idx),
-                                    )
-                                }
-                            }
-                            true
-                        }
                     }
                 },
+            )
+
+            // Unified Compose multi-touch layer for free-screen camera drag, pinch zoom, and tap raycast.
+            // Living in the same Compose hierarchy as VirtualGamepadOverlay allows simultaneous
+            // multi-touch (e.g. left analog stick + camera drag + jump button) without Android
+            // ViewGroup locking the entire gesture sequence to SurfaceView or ComposeView.
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(bridge) {
+                        awaitPointerEventScope {
+                            val activePointers = HashMap<Long, Int>()
+                            var nextId = 0
+                            fun idFor(pointerId: Long): Int = activePointers.getOrPut(pointerId) {
+                                val id = nextId
+                                nextId = (nextId + 1) and 0x7FFF
+                                id
+                            }
+                            try {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    for (change in event.changes) {
+                                        if (change.isConsumed) continue
+                                        when {
+                                            change.pressed && !change.previousPressed -> {
+                                                val pid = idFor(change.id.value)
+                                                val action = if (activePointers.size <= 1) {
+                                                    MotionEvent.ACTION_DOWN
+                                                } else {
+                                                    MotionEvent.ACTION_POINTER_DOWN
+                                                }
+                                                bridge.sendTouch(pid, action, change.position.x, change.position.y)
+                                                change.consume()
+                                            }
+                                            change.pressed && change.previousPressed -> {
+                                                if (activePointers.containsKey(change.id.value)) {
+                                                    val pid = idFor(change.id.value)
+                                                    bridge.sendTouch(pid, MotionEvent.ACTION_MOVE, change.position.x, change.position.y)
+                                                    change.consume()
+                                                }
+                                            }
+                                            !change.pressed && change.previousPressed -> {
+                                                val pid = activePointers.remove(change.id.value)
+                                                if (pid != null) {
+                                                    val action = if (activePointers.isEmpty()) {
+                                                        MotionEvent.ACTION_UP
+                                                    } else {
+                                                        MotionEvent.ACTION_POINTER_UP
+                                                    }
+                                                    bridge.sendTouch(pid, action, change.position.x, change.position.y)
+                                                    change.consume()
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            } finally {
+                                if (activePointers.isNotEmpty()) {
+                                    bridge.sendTouch(0, MotionEvent.ACTION_CANCEL, 0f, 0f)
+                                    activePointers.clear()
+                                }
+                            }
+                        }
+                    },
             )
         } else {
             // Honest preview diagnostics when NDK/libluajit.a are not yet compiled into this APK
@@ -489,8 +530,8 @@ private fun PlayerScreen(
             else -> Alignment.TopCenter
         }
         val hudTopPad = when (hudPos) {
-            "top_bar" -> 46.dp
-            "top_left", "top_right", "top_center" -> 56.dp
+            "top_bar" -> 48.dp
+            "top_left", "top_right", "top_center" -> 58.dp
             else -> 12.dp
         }
         val hudBottomPad = when (hudPos) {
@@ -537,7 +578,7 @@ private fun PlayerScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(bottom = if (showControls) 94.dp else 28.dp, start = 20.dp, end = 20.dp),
+                .padding(bottom = if (showControls) 66.dp else 20.dp, start = 20.dp, end = 20.dp),
         ) {
             nativePrompt?.let { promptText ->
                 NativePromptOverlay(text = promptText)
@@ -950,7 +991,7 @@ private fun NativeHudOverlay(hud: NativeHudState) {
                 scaleX = hud.scale
                 scaleY = hud.scale
             }
-            .widthIn(max = 680.dp)
+            .widthIn(max = 560.dp)
             .then(
                 if (borderCol != Color.Transparent) {
                     Modifier.border(1.dp, borderCol, RoundedCornerShape(if (hud.compact) 10.dp else 14.dp))
@@ -1170,29 +1211,29 @@ private fun NativeToastOverlay(text: String) {
 private fun NativePromptOverlay(text: String) {
     Surface(
         shape = RoundedCornerShape(999.dp),
-        color = Color(0xFF0D1A24).copy(alpha = 0.90f),
-        shadowElevation = 6.dp,
+        color = Color(0xFF0D1A24).copy(alpha = 0.86f),
+        shadowElevation = 4.dp,
         modifier = Modifier
-            .widthIn(max = 420.dp)
-            .border(1.2.dp, Color(0xFF38BDF8).copy(alpha = 0.70f), RoundedCornerShape(999.dp))
+            .widthIn(max = 380.dp)
+            .border(1.dp, Color(0xFF38BDF8).copy(alpha = 0.60f), RoundedCornerShape(999.dp))
             .testTag("native_prompt_overlay"),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Icon(
                 imageVector = Icons.Rounded.TouchApp,
                 contentDescription = null,
                 tint = Color(0xFF38BDF8),
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(14.dp),
             )
             Text(
                 text = text,
                 color = Color(0xFFF1F5F9),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
