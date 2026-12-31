@@ -1,37 +1,41 @@
-# Panduan Build ROM (`MYROM1` & Dev Mode)
+# Panduan Build ROM (`MYROM1` & Dev Mode) — Engine v1.8.0 (API 8)
 
-Dokumen ini menjelaskan spesifikasi target hardware, format biner arsip `.myrom` (`MYROM1`), struktur folder **Dev Mode**, konfigurasi `rom.json`, aturan cover/logo launcher, serta API LuaJIT 2.1 + FFI yang tersedia di **MyRom Engine**.
+Dokumen ini adalah referensi resmi arsitektur runtime, target hardware terverifikasi, format biner `.myrom` (`MYROM1`), konfigurasi `rom.json`, **kepemilikan penuh UI/HUD/Controls oleh ROM**, serta API LuaJIT 2.1 + FFI pada **MyRom Engine v1.8.0 (API Level 8)**.
 
 ---
 
-## 0. Target Hardware & Optimasi Runtime (Profil Perangkat Utama)
+## 0. Profil Hardware Target & Hasil Uji Nyata
 
-Engine dan pedoman ROM ini dikalibrasi khusus agar berjalan mulus 60 FPS di perangkat target berikut:
+Engine dikalibrasi untuk **60 Hz** pada perangkat mid/low-end **ARM64** dan sudah terverifikasi langsung pada perangkat uji nyata:
 
-| Komponen | Spesifikasi Target | Implikasi Build ROM & Engine |
+| Komponen | Spesifikasi / Hasil Terverifikasi | Implikasi Build ROM & Engine |
 |---|---|---|
-| **CPU & ABI** | 64-bit **ARMv8-A**, 8 Core (`400 – 2301 MHz`), **ASIMD / NEON** | APK hanya mengemas **`arm64-v8a`**; gunakan LuaJIT FFI buffer untuk batch/instancing |
-| **GPU** | **PowerVR Rogue GE8320** (Imagination Technologies, arsitektur *Tile-Based Deferred Rendering*) | Hindari *overdraw* berat & banyak pass full-screen; aktifkan `gfx.set_frustum_culling(true)` |
-| **Driver GL** | **OpenGL ES 3.2** (`build 1.9@4971894`) | Shader memakai `#version 300 es`; prioritaskan `precision mediump float;` di fragment shader |
-| **Layar** | **720 × 1520** IPS LCD @ **60 Hz** | Resolusi internal default **`960×540`** (atau **`854×480`** untuk adegan 3D berat) |
-| **Tekstur GPU** | **ASTC LDR** (`GL_KHR_texture_compression_astc_ldr`), **ETC2 / ETC1**, PVRTC/PVRTC2 | Gunakan `.ktx` terkompresi **ETC2** atau **ASTC LDR** + mipmap daripada PNG berukuran raksasa |
-| **Ekstensi Kunci** | `GL_OES_depth24`, `GL_OES_depth_texture`, `GL_EXT_discard_framebuffer`, `GL_IMG_multisampled_render_to_texture`, `GL_OES_get_program_binary`, `GL_EXT_texture_filter_anisotropic` | Shadow map pakai ukuran hemat **`512×512`** (`gfx.enable_shadows(true, 512, 28.0)`) |
+| **CPU & ABI** | 64-bit **ARMv8-A**, 8 Core, **ASIMD / NEON** | APK hanya mengemas **`arm64-v8a`**; gunakan LuaJIT FFI untuk batch instancing cepat |
+| **GPU** | **PowerVR Rogue GE8320** (*Tile-Based Deferred Rendering*) | Aktifkan `gfx.set_frustum_culling(true)`, `set_instance_cull_radius`, & `set_lod_chain` |
+| **Driver GL** | **OpenGL ES 3.2** (`build 1.9@4971894`) | Shader `#version 300 es`; prioritaskan `precision mediump float;` & hindari `pow(0.0, ...)` |
+| **Layar & Resolusi Adaptif** | Layar fisik **`1520×720`** (landscape) → internal adaptif **`1140×540`** | ROM meminta basis `960×540`; engine otomatis menyesuaikan lebar agar **100% fullscreen tanpa letterbox/stretch** |
+| **Skinning / Bone Limit** | **`kMaxBones = 48`** (`uBones[48]`) | Menjaga total vertex uniform tetap aman di bawah batas GLES 3.0 (`256 vec4`) |
+| **FBO Depth Fallback** | `DEPTH24_STENCIL8` → `DEPTH_COMPONENT24` → `DEPTH_COMPONENT16` | Menjamin shadow map & FBO tetap lengkap di berbagai driver PowerVR/Adreno/Mali |
+| **Tekstur GPU** | **ASTC LDR** (`SupportsAstc() == true`), **ETC2 / ETC1**, PNG/JPG | Prioritaskan `.ktx` terkompresi **ASTC LDR** atau **ETC2** + mipmap |
+| **Performa Terverifikasi** | **`28–39 FPS`**, RSS **`~154 MB`**, Lua **`~551 KB`**, VRAM FBO **`~5.9 MB`** | Gunakan shadow map **`512×512`** (`gfx.enable_shadows(true, 512, 28.0)`) & preset kualitas `low/balanced/high` |
+
+> **Tentang resolusi internal vs resolusi layar:** Tidak masalah bila `Internal 1140×540` lebih kecil dari layar `1520×720`. Engine merender 3D ke resolusi internal yang hemat GPU namun dengan **rasio aspek persis sama**, lalu melakukan upscale fullscreen (dengan CAS + LUT opsional), sementara **seluruh UI/HUD Compose dirender tajam di resolusi asli `1520×720`**.
 
 ---
 
 ## 1. Struktur Folder Proyek (Dev Mode)
 
-Saat pengembangan, Anda **tidak perlu** mem-pack file ke `.myrom`. Muat folder proyek mentah lewat menu **⋮ → Mode Dev → Muat Folder** (atau `EXTRA_ROM_PATH` + `EXTRA_IS_DEV_MODE = true`):
+Saat pengembangan, Anda tidak perlu mem-pack `.myrom` setiap kali mengubah skrip. Muat folder proyek mentah lewat menu **⋮ → Mode Dev → Muat Folder**:
 
 ```text
 my_game/
-├── rom.json          # Manifest judul, cover, resolusi internal, post-process, & virtual gamepad
-├── cover.png         # Cover / logo ROM untuk kartu launcher (opsional: .png / .jpg / .webp)
-├── main.lua          # Entry point LuaJIT 2.1 (on_init, on_update, on_draw, on_draw_glow)
-├── scripts/          # Modul tambahan via require("scripts.player")
-├── models/           # File .glb / .gltf (dibaca lewat cgltf.h)
-├── textures/         # File .ktx (ETC2 / ASTC LDR) atau .png / .jpg (stb_image.h)
-├── audio/            # File .ogg / .wav (BGM disimpan tanpa kompresi untuk streaming offset)
+├── rom.json          # Manifest judul, cover, resolusi dasar, post-fx, controls & overlay
+├── cover.png         # Cover / logo ROM untuk kartu launcher (.png / .jpg / .webp)
+├── main.lua          # Entry point LuaJIT 2.1 (on_init, on_update, on_draw, ...)
+├── scripts/          # Modul Lua tambahan via require("scripts.player")
+├── models/           # File .glb / .gltf (statis & skinned, max 48 tulang)
+├── textures/         # File .ktx (ASTC LDR / ETC2) atau .png / .jpg
+├── audio/            # File .ogg / .wav (BGM wajib RAW tanpa kompresi untuk streaming)
 └── shaders/          # Optional custom vertex/fragment GLES 3.00 shader
 ```
 
@@ -41,8 +45,8 @@ my_game/
 
 ```json
 {
-  "rom_id": "grassfield_demo",
-  "title": "Instanced Grass Demo",
+  "rom_id": "myrom_tester_v8",
+  "title": "MyROM Tester v8",
   "cover": "cover.png",
   "entry": "main.lua",
   "internal_width": 960,
@@ -50,12 +54,12 @@ my_game/
   "target_fps": 60,
   "enable_bloom": true,
   "enable_cas": true,
-  "cas_sharpness": 0.55,
+  "cas_sharpness": 0.50,
   "lut": "textures/lut_warm.png",
   "controls": {
     "show_dpad": false,
     "show_analog_stick": true,
-    "show_right_stick": true,
+    "show_right_stick": false,
     "right_stick_mode": "trackpad",
     "right_stick_x": 0.72,
     "right_stick_y": 0.72,
@@ -67,8 +71,10 @@ my_game/
     "labels": {
       "A": "JUMP",
       "B": "DASH",
-      "X": "GLOW",
-      "Y": "SAVE"
+      "X": "QUAL",
+      "Y": "SAVE",
+      "SELECT": "CHECK",
+      "START": "MENU"
     },
     "layout": {
       "left_stick": { "x": 0.14, "y": 0.76, "size": 124, "visible": true },
@@ -76,8 +82,7 @@ my_game/
       "START": { "x": 0.56, "y": 0.90, "size": 76, "visible": true }
     },
     "custom_buttons": [
-      { "id": "FIRE", "label": "FIRE", "x": 0.84, "y": 0.56, "size": 58, "color": "#F43F5E", "mask": 256 },
-      { "id": "SKILL", "label": "ULT", "x": 0.72, "y": 0.72, "size": 52, "color": "#38BDF8", "mask": 512 }
+      { "id": "FIRE", "label": "FIRE", "x": 0.84, "y": 0.56, "size": 58, "color": "#FFF43F5E", "mask": 256 }
     ]
   },
   "overlay": {
@@ -88,19 +93,21 @@ my_game/
 }
 ```
 
-> **Tip Performa (PowerVR GE8320 / 720p @ 60 Hz):** gunakan `internal_width: 960, internal_height: 540` (atau `854x480` untuk game 3D berat). Light FBO otomatis memakai 1/4 resolusi internal, lalu Screen Pass melakukan upscale + CAS ringan + Color LUT.
+### Pilihan `overlay.stats_corner`
+- `"top_left"` — pil `ROM · FPS · MB · WxH` di kiri atas.
+- `"top_right"` — di kanan atas.
+- `"hidden"` — sembunyikan pil statistik host sepenuhnya (dapat diubah kapan saja saat runtime lewat `sys.set_stats_visible(false/true)`).
 
 ### Cover & Logo ROM di Launcher
-Launcher membaca gambar cover/logo langsung dari folder Dev atau dari TOC file `.myrom` tanpa memuat seluruh arsip ke RAM:
-1. **Via `rom.json`:** isi `"cover": "cover.png"` (juga mendukung key `"icon"` atau `"logo"`, mis. `"textures/cover.png"`).
-2. **Deteksi Otomatis (tanpa menulis di `rom.json`):** jika field tidak diisi, launcher otomatis mencari file `cover.png`, `cover.jpg`, `cover.webp`, `icon.png`, `icon.jpg`, `logo.png` (di root arsip, `assets/`, atau `textures/`, *case-insensitive*).
-3. **Syarat Arsip `.myrom`:** simpan file gambar cover/ikon dengan **`compression = 0` (`RAW`)** dan ukuran **`≤ 4 MB`** (disarankan `480×300` rasio `16:10` agar tampil tajam & ringan). File `rom.json` juga wajib `RAW` agar terbaca instan saat impor.
+1. **Via `rom.json`:** isi `"cover": "cover.png"` (juga mendukung `"icon"` atau `"logo"`).
+2. **Deteksi otomatis:** `cover.png/.jpg/.webp`, `icon.png/.jpg`, `logo.png` (di root, `assets/`, atau `textures/`).
+3. **Syarat `.myrom`:** simpan `rom.json` dan gambar cover dengan **`compression = 0` (`RAW`)** dan ukuran cover **`≤ 4 MB`** (disarankan `480×300`, rasio `16:10`).
 
 ---
 
 ## 3. Spesifikasi Biner `MYROM1` (Little-Endian)
 
-Format ini dibaca langsung dari disk memakai `pread()` / `mmap()` tanpa memuat seluruh file ke RAM (`app/src/main/cpp/core/myrom_vfs.cpp` & `MyRomInspector.kt`).
+Format dibaca langsung dari disk memakai `pread()` / `mmap()` tanpa memuat seluruh arsip ke RAM (`myrom_vfs.cpp` & `MyRomInspector.kt`).
 
 ### Header — Tepat `64` Byte
 | Offset | Ukuran | Tipe | Keterangan |
@@ -129,14 +136,14 @@ Format ini dibaca langsung dari disk memakai `pread()` / `mmap()` tanpa memuat s
 | `path_len` | `uint16` | Panjang string UTF-8 `path` |
 | `path` | `uint8[path_len]` | Path relatif, mis. `"models/blade.glb"` |
 
-> **Wajib untuk BGM streaming:** simpan file audio BGM (`.ogg`/`.wav`) dengan `compression = 0` (`RAW`) agar `miniaudio` bisa streaming langsung dari `fd + offset` lewat `pread()`.
+> **Wajib untuk BGM & ambience streaming:** simpan `.ogg`/`.wav` dengan `compression = 0` (`RAW`).
 
 ---
 
-## 4. Contoh Script Packer Python (`pack_myrom.py`)
+## 4. Script Packer Python (`pack_myrom.py`)
 
 ```python
-import os, struct, sys, zlib
+import struct, sys, zlib
 from pathlib import Path
 
 def fnv1a64(s: str) -> int:
@@ -193,134 +200,143 @@ if __name__ == "__main__":
 
 ---
 
-## 5. Referensi Cepat API LuaJIT 2.1 + FFI
+## 5. Kontrol Penuh UI, HUD, & Virtual Gamepad oleh ROM
+
+ROM memiliki **kontrol hampir penuh** atas seluruh antarmuka layar — mulai dari HUD statistik, menu/pengaturan, dialog, toast, prompt, tombol virtual, hingga area sentuh kamera — dan semuanya dirender tajam menggunakan **Jetpack Compose asli** di resolusi layar HP (bukan di resolusi internal 3D).
+
+### Batas Host (Hanya 3 Tombol Pengaman)
+Satu-satunya elemen yang selalu dikelola oleh host Android demi keamanan pengguna:
+1. Tombol **Kembali / Keluar** (`←`) di kiri atas.
+2. Tombol **Engine Console** (`[>_]`) di kanan atas.
+3. Tombol **Tampilkan / Sembunyikan Gamepad** di kanan atas.
+
+Selain 3 ikon tersebut, ROM dapat menyembunyikan pil stats (`sys.set_stats_visible(false)` atau `"stats_corner": "hidden"`), menyembunyikan/mengatur seluruh virtual gamepad (`controls.*`), dan menggambar UI/HUD custom sepenuhnya.
+
+### Multi-Touch Terpadu (Compose `pointerInput`)
+Analog stick, tombol aksi, UI deklaratif, dan layer kamera layar bebas berjalan di sistem sentuh Compose terpadu sehingga pemain dapat **menahan analog sambil menggeser kamera, mencubit zoom, atau menekan tombol aksi secara bersamaan** tanpa saling memblokir.
+
+### API Declarative UI (`ui.set_screen`, `ui.patch`, `ui.remove`, `ui.clear_all`, `ui.on_event`)
+Kedalaman serialisasi JSON pohon UI telah ditingkatkan hingga **`depth = 24`** sehingga menu bersarang kompleks (`modal` → `scroll` → `card` → `row` → `button`) aman tidak terpotong.
+
+**19 tipe node yang didukung:**
+- **Layout:** `box`/`container`/`overlay`/`safe_area`, `row`, `column`/`col`, `scroll`, `card`, `modal`, `spacer`, `divider`
+- **Display:** `text`, `image`, `progress`, `badge`
+- **Interaktif:** `button`, `icon_button`, `toggle`, `slider`, `tab_bar`, `grid_list`, `input_text`
+
+**Aturan & properti penting:**
+- **Format warna wajib Android `#AARRGGBB`** (contoh `#F00B1220`, `#FF10B981`) atau `#RRGGBB` — *bukan* `#RRGGBBAA` ala CSS.
+- **Margin arah:** mendukung `margin`, `margin_top`, `margin_bottom`, `margin_start` / `margin_left`, `margin_end` / `margin_right`.
+- **Ukuran otomatis root:** container root otomatis memakai `fillMaxSize()` bila `width`/`height` tidak ditentukan.
+- **Alignment:** `align` (`start`, `center`, `end`, `space_between`, ...), `valign` (`top`, `center`, `bottom`), `width = "fill"`, `width_fraction`.
+- **`modal`:** otomatis memiliki `padding(start = 18.dp, top = 56.dp, end = 18.dp, bottom = 10.dp)` agar tidak tertutup bar atas di mode landscape; mendukung `dismissable`, `title`, `bg`, `border_color`, `scrim_alpha`, `radius`, dan memicu event `"close"`.
+- **HUD `top_center` / `top_bar`:** pada layar landscape (`>= 600.dp`), `ui.set_hud` secara otomatis disematkan rapi ke dalam satu baris top runtime bar agar tidak bertabrakan dengan scene 3D.
+
+**Contoh menu modal ringkas:**
+```lua
+ui.on_event(function(id, event, value)
+  if id == "menu_modal" and event == "close" then
+    menu_open = false
+    ui.remove("menu_modal")
+  elseif id == "btn_high" and event == "click" then
+    gfx.set_quality_preset("high")
+  elseif id == "scale_slider" and event == "change" then
+    gfx.set_render_scale(tonumber(value) or 1.0)
+  end
+end)
+
+ui.set_screen("main_menu", {
+  type = "modal",
+  id = "menu_modal",
+  title = "Pengaturan",
+  bg = "#F00B1220",
+  border_color = "#FF1E293B",
+  width_fraction = 0.62,
+  dismissable = true,
+  children = {
+    {
+      type = "scroll",
+      children = {
+        { type = "button", id = "btn_high", text = "HIGH", variant = "primary" },
+        { type = "slider", id = "scale_slider", label = "Render Scale", min = 0.5, max = 1.0, value = 1.0 }
+      }
+    }
+  }
+})
+```
+
+---
+
+## 6. Referensi API LuaJIT 2.1 + FFI (Sesuai `luajit_bridge.cpp` v1.8.0)
 
 ### Lifecycle Hook di `main.lua`
-- `on_init()` — dipanggil sekali saat surface EGL siap atau tombol Reload Dev Mode ditekan.
-- `on_update(dt)` — update logika & buffer instance setiap frame.
-- `on_draw_shadow()` — *(opsional)* render caster bayangan kustom jika `gfx.enable_shadows(true)` aktif. Jika fungsi ini tidak didefinisikan di `main.lua`, engine otomatis me-replay semua mesh dari `on_draw()`.
-- `on_draw()` — **Pass 1** (Main FBO resolusi internal).
+- `on_init()` — dipanggil sekali saat EGL siap atau saat Reload Dev Mode.
+- `on_update(dt)` — update logika, fisika, input, dan buffer instance tiap frame.
+- `on_draw_shadow()` — *(opsional)* render shadow caster kustom; bila tidak ada, engine otomatis me-replay mesh dari `on_draw()`.
+- `on_draw()` — **Pass 1** (Main FBO resolusi internal adaptif).
 - `on_draw_glow()` — **Pass 2** (Light FBO 1/4 resolusi, additive blending).
-- `on_pause()` / `on_resume()` — dipanggil saat aplikasi masuk background / kembali aktif.
-- `on_resize(w, h)` — dipanggil saat ukuran surface layar berubah.
-- `on_key(keycode, down)` — event tombol fisik Android (`keycode` integer, `down` boolean).
+- `on_pause()` / `on_resume()` — lifecycle background/foreground Android.
+- `on_resize(w, h)` — perubahan ukuran surface layar.
+- `on_key(keycode, down)` — event tombol fisik / gamepad hardware.
 
-### Modul Built-in (Signature Persis Sesuai C++ Binding)
+### Modul `engine` (Capability Discovery)
+- `engine.get_version() -> "1.8.0"`
+- `engine.get_api_level() -> 8`
+- `engine.has(cap_name) -> boolean`
+- `engine.get_capabilities() -> table`
+  - Daftar capability: `multitouch_isolated`, `gestures_basic`, `controls_runtime`, `ui_hud_flex`, `ui_declarative`, `shader_shadows`, `shader_full_uniforms`, `shadow_params`, `skinned_glb`, `point_lights`, `sun_disc_3d`, `gpu_particles`, `audio_3d`, `post_fx`, `ktx_etc2`, `astc_ktx`, `profiler_memory`, `hot_reload`, `instance_culling`, `lod_chain`, `phys_world`, `screen_to_ray`, `dynamic_render_scale`, `quality_presets`, `vfs_listing`, `multi_slot_save`.
 
-#### 1. `gfx` — Kamera, Shader, Tekstur, Mesh Instancing, Sprite & Teks
+### Modul `gfx`
+- **Tekstur & Font:** `load_texture`, `destroy_texture`, `load_font`, `destroy_font`, `draw_sprite`, `draw_text`, `measure_text`, `set_lut`
+- **Kamera & Raycast:** `set_view_proj_3d` (3 overload: `vp`, `view+proj`, atau `cx,cy,cz,tx,ty,tz,fov[,near,far,aspect]`), `set_camera_pos`, `screen_to_ray`
+- **Mesh, Instancing & LOD:** `create_instanced_mesh`, `destroy_mesh`, `set_mesh_material`, `update_instance_buffer`, `draw_instanced`, `draw_mesh`, `draw_billboard`, `load_model_parts`, `set_frustum_culling`, `set_instance_cull_radius`, `set_lod_chain`, `set_material_state`
+- **Animasi Skeletal (maks 48 tulang):** `load_animated_model`, `play_anim`, `set_anim_speed`, `get_anim_names`, `draw_animated_model`, `destroy_animated_model`
+- **Pencahayaan, Langit & Shadow:** `set_fog`, `set_light_dir`, `set_sun_color`, `set_ambient_color`, `set_sky_gradient`, `clear_sky_gradient`, `set_sun_disc`, `set_point_lights`, `enable_shadows`, `set_shadow_params`, `set_shadow_focus`
+- **Shader & FBO & Post-FX:** `create_shader`, `destroy_shader`, `set_uniform_1f`, `set_uniform_2f`, `set_uniform_3f`, `set_uniform_4f`, `set_uniform_1i`, `set_uniform_mat4`, `set_uniform_texture`, `create_fbo`, `bind_fbo`, `destroy_fbo`, `set_post_fx`
+- **Kualitas & Memori:** `set_quality_preset` (`"low"` / `"balanced"` / `"high"`), `set_render_scale` (`0.5 .. 1.0`), `clear_unused_resources`
 
-- **`gfx.set_view_proj_3d(...)`** — mendukung **3 overload**:
-  1. `gfx.set_view_proj_3d(vp_mat4)` — 1 tabel Lua isi **16 float** (`1..16`, *column-major*, `proj * view`).
-  2. `gfx.set_view_proj_3d(view_mat4, proj_mat4)` — 2 tabel Lua isi **16 float** masing-masing (engine otomatis mengalikan `proj * view`).
-  3. `gfx.set_view_proj_3d(cx, cy, cz, tx, ty, tz, fov_deg [, near, far, aspect])` — kamera *lookAt + perspective* langsung dari angka (`near` default `0.1`, `far` default `250.0`, `aspect` default `internal_w / internal_h`).
-- **`gfx.load_texture(path [, linear=true]) -> tex_id | (nil, err)`**
-  - Mendukung `.ktx` (ETC2 RGB8 `0x9274` / RGBA8 `0x9278` + mipmap, auto-detect magic byte) maupun `.png` / `.jpg` (`stb_image.h`).
-- **`gfx.destroy_texture(tex_id)`** — membebaskan tekstur GPU dari VRAM.
-- **`gfx.draw_sprite(tex_id, x, y, w, h [, r=1, g=1, b=1, a=1])`**
-  - Koordinat layar dalam resolusi internal `rom.json` (default `960x540`, origin kiri-atas). `tex_id = 0` menggambar quad putih solid. Render 2D otomatis menonaktifkan depth test & face culling sehingga tampil bersih di atas adegan 3D.
-- **`gfx.load_font(ttf_path [, pixel_height=24.0]) -> font_id | (nil, err)`**
-  - Memuat font `.ttf` ke atlas bitmap. Jika `font_id = 0` dipakai pada `draw_text` / `measure_text`, engine otomatis memakai **font ASCII 5x7 built-in fallback**.
-- **`gfx.draw_text(font_id, text, x, y [, scale=1, r=1, g=1, b=1, a=1])`**
-- **`gfx.measure_text(font_id, text [, scale=1]) -> width_px`**
-- **`gfx.create_instanced_mesh(glb_path [, max_instances=1024]) -> mesh_id | (nil, err)`**
-  - Otomatis membaca vertex attribute `POSITION`, `NORMAL`, `TEXCOORD_0`, dan **`COLOR_0`** (`vec3`/`vec4`, fallback putih jika tidak ada).
-- **`gfx.destroy_mesh(mesh_id)`** — membebaskan VAO/VBO/EBO GPU.
-- **`gfx.set_mesh_material(mesh_id, double_sided [, alpha_cutout=0.0])`** — atur backface culling & alpha test (`discard` bila `alpha < alpha_cutout`, cocok untuk daun/rumput).
-- **`gfx.update_instance_buffer(mesh_id, ptr_or_table, instance_count [, float_count]) -> boolean`**
-  - Perhatikan urutan argumen: **`instance_count` di argumen ke-3**, `float_count` opsional di argumen ke-4 (default `instance_count * 20`).
-  - Layout per instance = **20 float (80 byte)**: `16 float` matriks `mat4 model` (*column-major*) + `4 float` tint `RGBA`.
-- **`gfx.draw_instanced(mesh_id [, tex_id=0, shader_id=0, count=0])`**
-  - Jika `count = 0`, memakai `instance_count` terakhir dari `update_instance_buffer`.
-- **`gfx.draw_mesh(mesh_id, model_mat4 [, tex_id=0, shader_id=0, r=1, g=1, b=1, a=1])`**
-  - Menggambar 1 mesh menggunakan matriks `model_mat4` (tabel 16 float *column-major*, indeks `1..16`).
-- **`gfx.draw_billboard(tex_id, wx, wy, wz, w, h [, r=1, g=1, b=1, a=1])`**
-  - Menggambar quad 3D yang selalu menghadap kamera (partikel, nama NPC, penanda quest).
-- **`gfx.set_fog(r, g, b, start_dist, end_dist)`**
-  - Fog linear (nonaktif bila `end_dist <= start_dist`).
-- **`gfx.set_light_dir(x, y, z)`** — mengatur arah matahari global (`uLightDir`, otomatis dinormalisasi).
-- **`gfx.set_sky_gradient(top_r, top_g, top_b, horizon_r, horizon_g, horizon_b [, bot_r, bot_g, bot_b])`** & **`gfx.clear_sky_gradient()`** — menggambar latar langit gradien 3-warna sebelum objek 3D.
-- **`gfx.enable_shadows(enabled [, map_size=512, extent=28.0]) -> bool`** — mengaktifkan *directional sun shadow map* (default `512x512` ramah PowerVR GE8320, PCF 4-tap halus). Otomatis me-replay mesh dari `on_draw()`, atau gunakan hook `on_draw_shadow()`.
-- **`gfx.set_shadow_focus(x, y, z [, extent])`** — memusatkan area ortho shadow map mengikuti posisi pemain/kamera.
-- **`gfx.set_frustum_culling(enabled)`** — melewati objek `gfx.draw_mesh()` yang seluruh *bounding sphere*-nya di luar kamera (*off-screen*).
-- **`gfx.load_model_parts(glb_path [, max_instances=1]) -> parts_table | (nil, err)`** — memuat setiap *primitive* & material secara terpisah dari 1 `.glb`. Tiap elemen tabel berisi `{ mesh_id, tex_id, name, double_sided, alpha_cutout, color = {r,g,b,a} }` (sudah termasuk tekstur `baseColor` tertanam bila ada).
-- **`gfx.create_shader(vs_src, fs_src) -> shader_id | (nil, err)`**
-- **`gfx.set_uniform_1f(shader_id, name, value)`**
-- **`gfx.set_uniform_4f(shader_id, name, x, y, z, w)`**
-  - Urutan argumen **selalu diawali `shader_id`**, lalu nama uniform `string`, lalu nilainya.
-- **`gfx.create_fbo(width, height [, with_depth=true]) -> fbo_id`**
-- **`gfx.bind_fbo(fbo_id)`** — `fbo_id = 0` kembali ke Main FBO.
-- **`gfx.set_lut(tex_id) -> boolean`** — 2D strip Color LUT `256x16` (`tex_id = 0` untuk menonaktifkan).
+### Modul `fx` (Partikel 3D Native)
+- `create_emitter`, `burst`, `set_emitter_pos`, `set_emitter_active`, `destroy_emitter`
 
-#### Kontrak GLSL `#version 300 es` untuk `gfx.create_shader(vs, fs)`
-Vertex attribute yang di-bind VAO engine (`draw_instanced` maupun `draw_mesh`):
-```glsl
-// Per-vertex
-layout(location = 0) in vec3 aPos;
-layout(location = 1) in vec3 aNormal;
-layout(location = 2) in vec2 aUv;
-layout(location = 8) in vec4 aColor;  // COLOR_0 vertex color (default 1,1,1,1)
+### Modul `audio` (BGM, Ambience & SFX 3D)
+- **BGM:** `play_bgm`, `crossfade_bgm`, `stop_bgm`, `pause_bgm`, `resume_bgm`, `set_bgm_volume`
+- **Ambience:** `play_ambience`, `crossfade_ambience`, `stop_ambience`
+- **SFX & 3D:** `load_sfx`, `play_sfx`, `play_sfx_3d`, `set_sfx_pitch`, `set_listener`
+- **Mixer:** `set_channel_volume`, `get_channel_volume`, `stop_all`
 
-// Per-instance (divisor = 1, stride = 20 float / 80 byte)
-layout(location = 3) in vec4 iRow0;   // kolom 0 dari mat4 model
-layout(location = 4) in vec4 iRow1;   // kolom 1 dari mat4 model
-layout(location = 5) in vec4 iRow2;   // kolom 2 dari mat4 model
-layout(location = 6) in vec4 iRow3;   // kolom 3 dari mat4 model
-layout(location = 7) in vec4 iColor;  // RGBA tint
-// mat4 model = mat4(iRow0, iRow1, iRow2, iRow3);
-```
-Uniform bawaan yang **otomatis di-bind engine** saat `draw_instanced` / `draw_mesh` (bila dideklarasikan di shader):
-- `uniform mat4 uViewProj;` (dari `gfx.set_view_proj_3d`)
-- `uniform vec3 uLightDir;` (dari `gfx.set_light_dir`, default `(0.35, 0.85, 0.42)`)
-- `uniform vec3 uFogColor;` & `uniform vec2 uFogRange;` (dari `gfx.set_fog`)
-- `uniform float uAlphaCutout;` (dari `gfx.set_mesh_material`)
-- `uniform sampler2D uTex;` (texture unit `0`)
+### Modul `phys` (Kolisi & Spatial PhysWorld)
+- **Statis:** `aabb_overlap`, `sphere_overlap`, `ray_aabb`
+- **PhysWorld:** `create_world`, `clear_world`, `add_collider`, `remove_collider`, `move_and_slide`, `raycast`
 
-#### 2. `phys` — Helper Kolisi Cepat (2D/3D)
-- `phys.aabb_overlap(ax0, ay0, az0, ax1, ay1, az1, bx0, by0, bz0, bx1, by1, bz1) -> bool`
-- `phys.sphere_overlap(x1, y1, z1, r1, x2, y2, z2, r2) -> bool`
-- `phys.ray_aabb(ox, oy, oz, dx, dy, dz, minx, miny, minz, maxx, maxy, maxz) -> hit [, dist]`
+### Modul `vfs` (Akses Aset `.myrom` / Dev Folder)
+- `exists(path)`, `read_text(path)`, `read_bytes(path)`, `list_dir(path)`, `get_file_size(path)`
 
-#### 3. `input`, `vfs`, `audio`, `sys`, `net`
-- **`input`**:
-  - `input.is_button_down(mask) -> bool` (`A=1, B=2, X=4, Y=8, UP=16, DOWN=32, LEFT=64, RIGHT=128, L1=256, R1=512, START=1024, SELECT=2048`)
-  - `input.is_button_pressed(mask) -> bool` (*just pressed* pada frame ini)
-  - `input.is_button_released(mask) -> bool` (*just released* pada frame ini)
-  - `input.get_left_stick() -> lx, ly` (`-1.0 .. 1.0`)
-  - `input.get_right_stick() -> rx, ry` (`-1.0 .. 1.0`, dari virtual right stick/trackpad atau stik kanan hardware)
-  - `input.get_touch_count() -> integer` (jumlah sentuhan aktif di area layar bebas)
-  - `input.get_touch(idx) -> down [, x, y, id]` (`idx = 0..9`, **`x, y` ternormalisasi `0.0 .. 1.0`**, dikalikan `internal_w/h` untuk posisi piksel)
-  - `input.get_camera_drag() -> dx, dy` (delta geser 1 jari pada area layar bebas per frame, ternormalisasi `0.0 .. 1.0`)
-  - `input.get_pinch_zoom() -> dz` (delta jarak cubit 2 jari pada area layar bebas per frame, ternormalisasi)
-- **`vfs`**:
-  - `vfs.exists(path) -> bool`
-  - `vfs.read_text(path) -> string | (nil, err)`
-  - `vfs.read_bytes(path) -> binary_string | (nil, err)`
-- **`audio`**:
-  - `audio.play_bgm(path [, loop=true, vol=0.8]) -> bool`
-  - `audio.crossfade_bgm(path, duration_sec [, loop=true, vol=0.8]) -> bool` — transisi volume halus antara BGM lama dan BGM baru.
-  - `audio.stop_bgm()`
-  - `audio.pause_bgm()`
-  - `audio.resume_bgm()`
-  - `audio.set_bgm_volume(vol)` (`0.0 .. 1.0`)
-  - `audio.load_sfx(path) -> sfx_id`
-  - `audio.play_sfx(sfx_id [, vol=1.0])`
-- **`ui`** *(Native Jetpack Compose Overlay — dirender tajam di resolusi asli layar HP)*:
-  - `ui.set_hud(tbl)` — tampilkan HUD native (mendukung field standar `energy`, `max_energy`, `hp`, `max_hp`, `gold`, `day`, `season`, `time`, `tool`, `weather`, `location`, serta field tambahan bebas). Aman dipanggil tiap frame (otomatis di-deduplikasi jika isi sama).
-  - `ui.clear_hud()` — sembunyikan HUD native.
-  - `ui.toast(message [, duration_sec=2.5])` — notifikasi pil mengambang otomatis hilang.
-  - `ui.prompt(text_or_nil)` / `ui.clear_prompt()` — chip aksi di atas kontrol bawah, mis. `ui.prompt("[B] Perah Susu Momo")`.
-  - `ui.show_dialog({ speaker="Sari", text="Halo!", portrait="textures/sari.png", hint="Tekan A" })` *(atau `ui.show_dialog(speaker, text [, portrait])`)* — kartu dialog RPG dengan foto potret otomatis dimuat dari VFS `.myrom`/Dev.
-  - `ui.hide_dialog()` — tutup kartu dialog.
-- **`sys`**:
-  - `sys.save_json(key, json_str) -> bool`
-  - `sys.load_json(key) -> string | nil`
-  - `sys.vibrate([ms=30])`
-  - `sys.get_fps() -> number`
-  - `sys.get_memory_kb() -> integer`
-  - `print(...)` — mencetak pesan ke **Engine Console** di layar player (ikon Terminal di bar atas) serta Android Logcat.
-- **`net`**:
-  - `net.http_get(url, callback) -> req_id` (`callback(status_code, body, err_or_nil)`)
-  - `net.http_post(url, body, callback) -> req_id`
+### Modul `ui` (Overlay & Declarative Compose Tree)
+- **Overlay bawaan:** `set_hud`, `clear_hud`, `toast`, `prompt`, `clear_prompt`, `show_dialog`, `hide_dialog`
+- **Declarative Tree:** `set_screen`, `patch`, `remove`, `clear_all`, `on_event`
+
+### Modul `input`
+- **Tombol:** `is_button_down(mask)`, `is_button_pressed(mask)`, `is_button_released(mask)` (`A=1, B=2, X=4, Y=8, UP=16, DOWN=32, LEFT=64, RIGHT=128, L1=256, R1=512, START=1024, SELECT=2048`)
+- **Analog:** `get_left_stick() -> lx, ly`, `get_right_stick() -> rx, ry`
+- **Multi-Touch & Gesture:**
+  - `get_touch_count() -> integer`
+  - `get_touch(idx) -> down, x, y, id, zone` (`zone` = `"free"` atau `"ui"`)
+  - `get_camera_drag() -> dx, dy, free_pointer_count`
+  - `get_pinch_zoom() -> dz`
+  - `get_tap() -> hit, x, y`
+  - `get_double_tap() -> hit, x, y`
+  - `get_long_press() -> held, x, y`
+
+### Modul `controls` (Kustomisasi Virtual Gamepad Runtime)
+- `set_layout`, `set_visible`, `set_label`, `set_opacity`, `add_button`, `remove_button`, `set_touch_area`, `set_sensitivity`, `get_sensitivity`
+
+### Modul `sys`
+- **Save Multi-Slot:** `save_json(key, json_str)`, `load_json(key)`, `delete_save(key)`, `list_saves()`
+- **Device & Perf:** `vibrate(ms)`, `vibrate_pattern(tbl)`, `get_fps()`, `get_memory_kb()`, `get_memory_stats()` (`rss_kb`, `tex_vram_kb`, `mesh_vram_kb`, `fbo_vram_kb`, `lua_heap_kb`, `draw_calls`, `instances`, `triangles`, `shadow_triangles`), `set_keep_screen_on(bool)`, `set_target_fps(fps)`, `get_platform_info()` (`abi`, `gpu`, `gl_vendor`, `gl_version`, `internal_w`, `internal_h`, `surface_w`, `surface_h`, `screen_w`, `screen_h`, `astc`), `set_stats_visible(bool)`
+- **Console:** `print(...)` menulis ke Engine Console layar & Android Logcat.
+
+### Modul `net`
+- `net.http_get(url, callback) -> req_id`
+- `net.http_post(url, body, callback) -> req_id`
 
 ### Jalur Cepat Hardware Instancing (LuaJIT FFI)
 ```lua
@@ -330,4 +346,21 @@ ffi.cdef[[
   void myengine_draw_instanced_ffi(uint32_t mesh_id, uint32_t tex_id, uint32_t shader_id, uint32_t count);
 ]]
 ```
-Setiap instance berukuran `20 float` (`80 byte`): `16 float` matriks `mat4 model` + `4 float` warna `RGBA tint`.
+Setiap instance berukuran **`20 float` (`80 byte`)**: `16 float` matriks `mat4 model` (*column-major*) + `4 float` warna `RGBA tint`.
+
+### Kontrak GLSL `#version 300 es` untuk `gfx.create_shader(vs, fs)`
+```glsl
+// Per-vertex
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec2 aUv;
+layout(location = 8) in vec4 aColor;
+
+// Per-instance (divisor = 1, stride = 20 float / 80 byte)
+layout(location = 3) in vec4 iRow0;
+layout(location = 4) in vec4 iRow1;
+layout(location = 5) in vec4 iRow2;
+layout(location = 6) in vec4 iRow3;
+layout(location = 7) in vec4 iColor;
+```
+Uniform bawaan otomatis: `uViewProj`, `uLightDir`, `uFogColor`, `uFogRange`, `uAlphaCutout`, `uTex` (unit `0`).

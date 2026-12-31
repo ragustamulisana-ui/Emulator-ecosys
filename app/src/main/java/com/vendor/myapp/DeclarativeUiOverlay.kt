@@ -388,7 +388,7 @@ private fun RenderDeclarativeNode(
                     ) {
                         if (dismissable) onEvent(modalId, "close", "")
                     }
-                    .padding(18.dp),
+                    .padding(start = 18.dp, top = 56.dp, end = 18.dp, bottom = 10.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Surface(
