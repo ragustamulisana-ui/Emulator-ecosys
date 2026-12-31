@@ -119,16 +119,20 @@ class GamePlayerActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CrashLogHelper.install(applicationContext)
         enableEdgeToEdge()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        hideSystemBars()
 
         romPath = intent.getStringExtra(EXTRA_ROM_PATH).orEmpty()
         isDevMode = intent.getBooleanExtra(EXTRA_IS_DEV_MODE, false)
 
         engineBridge = EngineBridge(this)
         if (romPath.isNotBlank()) {
-            engineBridge.start(romPath, isDevMode)
+            runCatching { engineBridge.start(romPath, isDevMode) }
+                .onFailure { err ->
+                    CrashLogHelper.recordThrowable(applicationContext, "GamePlayerActivity.start", err)
+                    engineBridge.reportPreviewError("Failed to start engine: ${err.message ?: err.javaClass.simpleName}")
+                }
         } else {
             engineBridge.reportPreviewError("Missing EXTRA_ROM_PATH intent parameter.")
         }
@@ -150,6 +154,7 @@ class GamePlayerActivity : ComponentActivity() {
                 )
             }
         }
+        window.decorView.post { hideSystemBars() }
     }
 
     override fun onResume() {
@@ -230,10 +235,12 @@ class GamePlayerActivity : ComponentActivity() {
     fun isHardwareGamepadActive(): Boolean = hardwareGamepadDetected
 
     private fun hideSystemBars() {
-        val controller = WindowCompat.getInsetsController(window, window.decorView)
-        controller.systemBarsBehavior =
-            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        controller.hide(WindowInsetsCompat.Type.systemBars())
+        runCatching {
+            val controller = WindowCompat.getInsetsController(window, window.decorView)
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        }
     }
 
     companion object {

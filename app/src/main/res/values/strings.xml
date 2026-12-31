@@ -43,4 +43,7 @@
     <string name="cd_btn_y">Button Y</string>
     <string name="cd_btn_start">Start button</string>
     <string name="cd_btn_select">Select button</string>
+    <string name="crash_dialog_title">Log Crash Terakhir</string>
+    <string name="crash_dialog_copy">Salin Log</string>
+    <string name="crash_dialog_close">Tutup</string>
 </resources>

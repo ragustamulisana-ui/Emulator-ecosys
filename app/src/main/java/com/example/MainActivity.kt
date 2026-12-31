@@ -44,8 +44,10 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
@@ -120,6 +122,7 @@ import com.example.ui.theme.SlateSurfaceHigh
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.vendor.myapp.CrashLogHelper
 import com.vendor.myapp.EngineBridge
 import com.vendor.myapp.EngineSettings
 import com.vendor.myapp.GamePlayerActivity
@@ -137,6 +140,7 @@ import kotlin.math.abs
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CrashLogHelper.install(applicationContext)
         enableEdgeToEdge()
         setContent {
             MyApplicationTheme {
@@ -164,6 +168,13 @@ private fun ConsoleLauncherScreen() {
     var inspectedRom by remember { mutableStateOf<Pair<SavedRomItem, MyRomHeaderInfo>?>(null) }
     var devHeader by remember { mutableStateOf<MyRomHeaderInfo?>(null) }
     var isImporting by remember { mutableStateOf(false) }
+    var pendingCrashLog by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        pendingCrashLog = withContext(Dispatchers.IO) {
+            CrashLogHelper.readPendingCrash(context)
+        }
+    }
 
     if (destination != LauncherDestination.LIBRARY) {
         BackHandler { destination = LauncherDestination.LIBRARY }
@@ -509,6 +520,59 @@ private fun ConsoleLauncherScreen() {
             onPlay = {
                 inspectedRom = null
                 launchRom(item)
+            },
+        )
+    }
+
+    pendingCrashLog?.let { crashText ->
+        AlertDialog(
+            onDismissRequest = {
+                CrashLogHelper.clearPendingCrash(context)
+                pendingCrashLog = null
+            },
+            title = {
+                Text(
+                    text = stringResource(R.string.crash_dialog_title),
+                    color = RoseError,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Text(
+                    text = crashText,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .testTag("crash_log_text"),
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cm.setPrimaryClip(ClipData.newPlainText("MyRom Crash Log", crashText))
+                        Toast.makeText(context, context.getString(R.string.toast_error_copied), Toast.LENGTH_SHORT).show()
+                    },
+                    modifier = Modifier.testTag("crash_log_copy_button"),
+                ) {
+                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.crash_dialog_copy))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        CrashLogHelper.clearPendingCrash(context)
+                        pendingCrashLog = null
+                    },
+                    modifier = Modifier.testTag("crash_log_close_button"),
+                ) {
+                    Text(stringResource(R.string.crash_dialog_close))
+                }
             },
         )
     }

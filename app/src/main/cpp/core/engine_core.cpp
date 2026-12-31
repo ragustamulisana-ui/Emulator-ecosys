@@ -400,20 +400,32 @@ void EngineCore::RenderLoop() {
                 DestroyEgl();
             }
             if (w && InitEgl(w)) {
-                renderer_.Init(sw, sh, manifest_.internal_width, manifest_.internal_height);
-                renderer_.SetPostProcess(manifest_.enable_bloom, manifest_.enable_cas, manifest_.cas_sharpness);
-
-                if (!manifest_.lut_path.empty()) {
-                    std::vector<uint8_t> lut_bytes;
-                    std::string err;
-                    if (vfs_.ReadAsset(manifest_.lut_path, lut_bytes, &err)) {
-                        uint32_t tex = renderer_.LoadTextureFromMemory(lut_bytes.data(), lut_bytes.size(), false, true, &err);
-                        if (tex) renderer_.SetColorLutTexture(tex);
+                if (!renderer_.Init(sw, sh, manifest_.internal_width, manifest_.internal_height)) {
+                    const std::string gl_err = "GlRenderer init failed (shader compile or FBO incomplete on this GPU)";
+                    LOGE("%s", gl_err.c_str());
+                    {
+                        std::lock_guard<std::mutex> tlock(telemetry_mutex_);
+                        last_error_ = gl_err;
+                        telemetry_.has_error = true;
                     }
-                }
+                    if (callbacks_.on_lua_error) callbacks_.on_lua_error(gl_err);
+                    renderer_.Shutdown();
+                    DestroyEgl();
+                } else {
+                    renderer_.SetPostProcess(manifest_.enable_bloom, manifest_.enable_cas, manifest_.cas_sharpness);
 
-                lua_.Init(&vfs_, &renderer_, &audio_, &phys_, manifest_.rom_id, callbacks_);
-                lua_.RunEntryScript(manifest_.entry);
+                    if (!manifest_.lut_path.empty()) {
+                        std::vector<uint8_t> lut_bytes;
+                        std::string err;
+                        if (vfs_.ReadAsset(manifest_.lut_path, lut_bytes, &err)) {
+                            uint32_t tex = renderer_.LoadTextureFromMemory(lut_bytes.data(), lut_bytes.size(), false, true, &err);
+                            if (tex) renderer_.SetColorLutTexture(tex);
+                        }
+                    }
+
+                    lua_.Init(&vfs_, &renderer_, &audio_, &phys_, manifest_.rom_id, callbacks_);
+                    lua_.RunEntryScript(manifest_.entry);
+                }
             }
         }
 
