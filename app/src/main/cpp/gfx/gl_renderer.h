@@ -324,12 +324,16 @@ private:
     void InitBuiltinFallbackFont();
     void DrawSkyPass();
 
+    void ComputeAdaptiveBaseSize(uint32_t req_w, uint32_t req_h);
     void ApplyScaledInternalResolution(float scale);
     void DrawInstancedInternal(uint32_t mesh_id, const GpuMesh& m, uint32_t count,
                                uint32_t tex_id, uint32_t shader_id, bool record_shadow);
 
     uint32_t surface_w_ = 1280;
     uint32_t surface_h_ = 720;
+    uint32_t req_internal_w_ = 960;
+    uint32_t req_internal_h_ = 540;
+    bool     adaptive_aspect_ = true;
     uint32_t base_internal_w_ = 960;
     uint32_t base_internal_h_ = 540;
     uint32_t internal_w_ = 960;

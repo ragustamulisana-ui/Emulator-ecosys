@@ -99,6 +99,8 @@ local elapsed = 0.0
 local hud_timer = 0.0
 local prompt_timer = 6.0
 local prompt_visible = true
+local screen_iw = 960
+local screen_ih = 540
 local last_check_summary = "Siap"
 
 -- Deterministic pseudo-random helper so tree layout stays consistent across runs
@@ -287,8 +289,8 @@ local function rebuild_panel()
                     bg = "#0F172A",
                     color = "#2EE6A6",
                     align = "top_end",
-                    margin_top = 58,
-                    margin_end = 12,
+                    margin_top = 56,
+                    margin_end = 10,
                 }
             }
         })
@@ -447,6 +449,8 @@ function on_init()
     print("Engine v" .. tostring(engine.get_version()) .. " (API " .. tostring(engine.get_api_level()) .. ")")
 
     local p = sys.get_platform_info()
+    screen_iw = p.internal_w or 960
+    screen_ih = p.internal_h or 540
     print(string.format("GPU: %s | %s | Screen %dx%d | Internal %dx%d | ASTC=%s",
         tostring(p.gpu), tostring(p.gl_version),
         p.screen_w or 0, p.screen_h or 0,
@@ -678,17 +682,18 @@ function on_update(dt)
     if hud_timer >= 0.2 then
         hud_timer = 0.0
         local st = sys.get_memory_stats()
+        local p = sys.get_platform_info()
+        screen_iw = (p and p.internal_w) or screen_iw
+        screen_ih = (p and p.internal_h) or screen_ih
         ui.set_hud({
             position = "top_center",
             compact = true,
             theme = "dark",
-            alpha = 0.80,
-            location = string.format("v%s %s", tostring(engine.get_version()), quality_order[quality_idx]:upper()),
+            alpha = 0.78,
             tool = culling_on and "CULL ON" or "CULL OFF",
             inst = tostring(st.instances or 0),
             tris = tostring(st.triangles or 0),
-            draws = tostring(st.draw_calls or 0),
-            rss = string.format("%.0fM", (st.rss_kb or 0) / 1024),
+            dr = tostring(st.draw_calls or 0),
         })
     end
 end
@@ -731,8 +736,8 @@ function on_draw()
 end
 
 function on_draw_glow()
-    -- Subtle center glow reticle (confirms Light FBO 1/4 res additive pass without blocking HUD)
-    gfx.draw_sprite(0, 477, 267, 6, 6, 0.22, 0.94, 0.72, 0.45)
+    -- Subtle center glow reticle (auto-centered for adaptive aspect resolution)
+    gfx.draw_sprite(0, screen_iw * 0.5 - 3, screen_ih * 0.5 - 3, 6, 6, 0.22, 0.94, 0.72, 0.45)
 end
 
 function on_pause()

@@ -188,8 +188,7 @@ bool GlRenderer::Init(uint32_t surface_w, uint32_t surface_h, uint32_t internal_
     Shutdown();
     surface_w_ = std::max(1u, surface_w);
     surface_h_ = std::max(1u, surface_h);
-    base_internal_w_ = std::max(160u, internal_w);
-    base_internal_h_ = std::max(90u, internal_h);
+    ComputeAdaptiveBaseSize(internal_w, internal_h);
     internal_w_ = base_internal_w_;
     internal_h_ = base_internal_h_;
     render_scale_ = 1.0f;
@@ -807,14 +806,42 @@ GLuint GlRenderer::CompileProgram(const char* vert, const char* frag, std::strin
     return prog;
 }
 
+void GlRenderer::ComputeAdaptiveBaseSize(uint32_t req_w, uint32_t req_h) {
+    req_internal_w_ = std::max(160u, req_w);
+    req_internal_h_ = std::max(90u, req_h);
+    if (!adaptive_aspect_ || surface_w_ == 0 || surface_h_ == 0) {
+        base_internal_w_ = req_internal_w_;
+        base_internal_h_ = req_internal_h_;
+        return;
+    }
+    const float req_aspect = static_cast<float>(req_internal_w_) / static_cast<float>(req_internal_h_);
+    const float surf_aspect = static_cast<float>(surface_w_) / static_cast<float>(surface_h_);
+    if (surf_aspect >= req_aspect) {
+        base_internal_h_ = req_internal_h_;
+        uint32_t aw = static_cast<uint32_t>(std::lround(static_cast<float>(req_internal_h_) * surf_aspect));
+        aw = std::clamp(aw, 160u, 1600u);
+        aw &= ~1u;
+        base_internal_w_ = std::max(160u, aw);
+    } else {
+        base_internal_w_ = req_internal_w_;
+        uint32_t ah = static_cast<uint32_t>(std::lround(static_cast<float>(req_internal_w_) / surf_aspect));
+        ah = std::clamp(ah, 90u, 1200u);
+        ah &= ~1u;
+        base_internal_h_ = std::max(90u, ah);
+    }
+}
+
 void GlRenderer::ResizeSurface(uint32_t surface_w, uint32_t surface_h) {
     surface_w_ = std::max(1u, surface_w);
     surface_h_ = std::max(1u, surface_h);
+    if (adaptive_aspect_ && initialized_) {
+        ComputeAdaptiveBaseSize(req_internal_w_, req_internal_h_);
+        ApplyScaledInternalResolution(render_scale_);
+    }
 }
 
 void GlRenderer::SetInternalResolution(uint32_t internal_w, uint32_t internal_h) {
-    base_internal_w_ = std::max(160u, internal_w);
-    base_internal_h_ = std::max(90u, internal_h);
+    ComputeAdaptiveBaseSize(internal_w, internal_h);
     ApplyScaledInternalResolution(render_scale_);
 }
 
@@ -1042,12 +1069,14 @@ void GlRenderer::ExecuteScreenPass() {
     int vp_x = 0, vp_y = 0;
     int vp_w = static_cast<int>(surface_w_);
     int vp_h = static_cast<int>(surface_h_);
-    if (screen_aspect > target_aspect) {
-        vp_w = static_cast<int>(static_cast<float>(surface_h_) * target_aspect);
-        vp_x = (static_cast<int>(surface_w_) - vp_w) / 2;
-    } else if (screen_aspect < target_aspect) {
-        vp_h = static_cast<int>(static_cast<float>(surface_w_) / target_aspect);
-        vp_y = (static_cast<int>(surface_h_) - vp_h) / 2;
+    if (std::fabs(screen_aspect - target_aspect) > 0.04f) {
+        if (screen_aspect > target_aspect) {
+            vp_w = static_cast<int>(static_cast<float>(surface_h_) * target_aspect);
+            vp_x = (static_cast<int>(surface_w_) - vp_w) / 2;
+        } else {
+            vp_h = static_cast<int>(static_cast<float>(surface_w_) / target_aspect);
+            vp_y = (static_cast<int>(surface_h_) - vp_h) / 2;
+        }
     }
     glViewport(vp_x, vp_y, vp_w, vp_h);
 

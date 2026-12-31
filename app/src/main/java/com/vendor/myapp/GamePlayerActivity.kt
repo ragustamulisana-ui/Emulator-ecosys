@@ -29,6 +29,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -319,11 +320,12 @@ private fun PlayerScreen(
         }
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFF05080B))
     ) {
+        val screenWidthDp = maxWidth
         // 1. Native OpenGL ES 3.0 SurfaceView bound to ANativeWindow
         if (bridge.isNativeAvailable) {
             AndroidView(
@@ -521,6 +523,9 @@ private fun PlayerScreen(
 
         // 2b. Native Screen-Resolution Game Overlays driven by Lua ui.*
         val hudPos = nativeHud?.position ?: "top_center"
+        val embedHudInTopBar = nativeHud != null &&
+            (hudPos == "top_center" || hudPos == "top_bar") &&
+            screenWidthDp >= 600.dp
         val hudAlign = when (hudPos) {
             "top_left" -> Alignment.TopStart
             "top_right" -> Alignment.TopEnd
@@ -540,7 +545,7 @@ private fun PlayerScreen(
         }
 
         AnimatedVisibility(
-            visible = nativeHud != null,
+            visible = nativeHud != null && !embedHudInTopBar,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
@@ -561,7 +566,7 @@ private fun PlayerScreen(
                 .align(Alignment.TopCenter)
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(
-                    top = if (nativeHud != null && (hudPos == "top_center" || hudPos == "top_bar")) 114.dp else 56.dp,
+                    top = if (!embedHudInTopBar && nativeHud != null && (hudPos == "top_center" || hudPos == "top_bar")) 106.dp else 56.dp,
                     start = 20.dp,
                     end = 20.dp,
                 ),
@@ -650,6 +655,21 @@ private fun PlayerScreen(
                 if (showStatsPill && overlayConfig.statsCorner == "top_left") {
                     StatsPill(isDevMode = isDevMode, telemetry = telemetry)
                 }
+            }
+
+            if (embedHudInTopBar) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    nativeHud?.let { hud ->
+                        NativeHudOverlay(hud = hud)
+                    }
+                }
+            } else {
+                Spacer(modifier = Modifier.weight(1f))
             }
 
             Row(
@@ -935,26 +955,28 @@ private fun PlayerScreen(
 private fun StatsPill(isDevMode: Boolean, telemetry: EngineTelemetry) {
     Surface(
         shape = RoundedCornerShape(10.dp),
-        color = Color(0xFF0E1720).copy(alpha = 0.82f),
+        color = Color(0xFF0E1720).copy(alpha = 0.80f),
         modifier = Modifier.border(1.dp, Color(0xFF233544), RoundedCornerShape(10.dp)),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = if (isDevMode) "DEV" else "ROM",
                 color = if (isDevMode) Color(0xFFFBBF24) else Color(0xFF34D399),
-                fontSize = 10.sp,
+                fontSize = 9.5.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = FontFamily.Monospace,
             )
             Text(
-                text = "${telemetry.fps.toInt()} FPS · ${telemetry.memoryKb / 1024} MB · ${telemetry.internalWidth}x${telemetry.internalHeight}",
+                text = "${telemetry.fps.toInt()} FPS · ${telemetry.memoryKb / 1024}M · ${telemetry.internalWidth}x${telemetry.internalHeight}",
                 color = Color(0xFFE2E8F0),
-                fontSize = 11.sp,
+                fontSize = 10.sp,
                 fontFamily = FontFamily.Monospace,
+                maxLines = 1,
+                softWrap = false,
             )
         }
     }
@@ -1177,30 +1199,30 @@ private fun HudBarChip(
 private fun NativeToastOverlay(text: String) {
     Surface(
         shape = RoundedCornerShape(999.dp),
-        color = Color(0xFF0E1B26).copy(alpha = 0.92f),
-        shadowElevation = 6.dp,
+        color = Color(0xFF0E1B26).copy(alpha = 0.88f),
+        shadowElevation = 4.dp,
         modifier = Modifier
-            .widthIn(max = 460.dp)
-            .border(1.dp, Color(0xFF34D399).copy(alpha = 0.55f), RoundedCornerShape(999.dp))
+            .widthIn(max = 380.dp)
+            .border(1.dp, Color(0xFF34D399).copy(alpha = 0.50f), RoundedCornerShape(999.dp))
             .testTag("native_toast_overlay"),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Icon(
                 imageVector = Icons.Rounded.NotificationsActive,
                 contentDescription = null,
                 tint = Color(0xFF34D399),
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(13.dp),
             )
             Text(
                 text = text,
                 color = Color.White,
-                fontSize = 13.sp,
+                fontSize = 11.5.sp,
                 fontWeight = FontWeight.Medium,
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
