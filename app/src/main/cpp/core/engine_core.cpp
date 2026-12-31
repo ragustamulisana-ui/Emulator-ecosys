@@ -400,8 +400,11 @@ void EngineCore::RenderLoop() {
                 DestroyEgl();
             }
             if (w && InitEgl(w)) {
-                if (!renderer_.Init(sw, sh, manifest_.internal_width, manifest_.internal_height)) {
-                    const std::string gl_err = "GlRenderer init failed (shader compile or FBO incomplete on this GPU)";
+                std::string gl_detail;
+                if (!renderer_.Init(sw, sh, manifest_.internal_width, manifest_.internal_height, &gl_detail)) {
+                    const std::string gl_err = gl_detail.empty()
+                        ? "GlRenderer init failed (shader compile or FBO incomplete on this GPU)"
+                        : ("GlRenderer init failed: " + gl_detail);
                     LOGE("%s", gl_err.c_str());
                     {
                         std::lock_guard<std::mutex> tlock(telemetry_mutex_);

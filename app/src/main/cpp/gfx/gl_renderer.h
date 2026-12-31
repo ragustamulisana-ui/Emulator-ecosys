@@ -169,7 +169,8 @@ public:
     GlRenderer(const GlRenderer&) = delete;
     GlRenderer& operator=(const GlRenderer&) = delete;
 
-    bool Init(uint32_t surface_w, uint32_t surface_h, uint32_t internal_w, uint32_t internal_h);
+    bool Init(uint32_t surface_w, uint32_t surface_h, uint32_t internal_w, uint32_t internal_h,
+              std::string* out_error = nullptr);
     void Shutdown();
 
     void ResizeSurface(uint32_t surface_w, uint32_t surface_h);
@@ -303,7 +304,8 @@ public:
     bool SupportsAstc() const { return astc_supported_; }
 
 private:
-    bool CreateFrameTarget(FrameTarget& target, uint32_t w, uint32_t h, bool with_depth_stencil);
+    bool CreateFrameTarget(FrameTarget& target, uint32_t w, uint32_t h, bool with_depth_stencil,
+                           std::string* out_error = nullptr);
     void DestroyFrameTarget(FrameTarget& target);
     bool CreateShadowTarget(uint32_t size);
     void DestroyShadowTarget();

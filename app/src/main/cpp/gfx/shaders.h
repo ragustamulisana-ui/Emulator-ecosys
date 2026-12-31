@@ -96,7 +96,7 @@ uniform mat4 uLightViewProj;
 uniform mat4 uModel;
 uniform vec4 uColor;
 uniform vec2 uUvScroll;
-uniform mat4 uBones[64];
+uniform mat4 uBones[48];
 
 out vec3 vWorldPos;
 out vec3 vNormal;
@@ -107,10 +107,10 @@ out vec4 vLightClipPos;
 
 void main() {
     mat4 skinMat =
-        uBones[clamp(int(aJoints.x), 0, 63)] * aWeights.x +
-        uBones[clamp(int(aJoints.y), 0, 63)] * aWeights.y +
-        uBones[clamp(int(aJoints.z), 0, 63)] * aWeights.z +
-        uBones[clamp(int(aJoints.w), 0, 63)] * aWeights.w;
+        uBones[clamp(int(aJoints.x + 0.5), 0, 47)] * aWeights.x +
+        uBones[clamp(int(aJoints.y + 0.5), 0, 47)] * aWeights.y +
+        uBones[clamp(int(aJoints.z + 0.5), 0, 47)] * aWeights.z +
+        uBones[clamp(int(aJoints.w + 0.5), 0, 47)] * aWeights.w;
     mat4 model = uModel * skinMat;
     vec4 worldPos = model * vec4(aPos, 1.0);
     vWorldPos = worldPos.xyz;
@@ -237,15 +237,15 @@ layout(location = 10) in vec4 aWeights;
 
 uniform mat4 uLightViewProj;
 uniform mat4 uModel;
-uniform mat4 uBones[64];
+uniform mat4 uBones[48];
 out vec2 vUv;
 
 void main() {
     mat4 skinMat =
-        uBones[clamp(int(aJoints.x), 0, 63)] * aWeights.x +
-        uBones[clamp(int(aJoints.y), 0, 63)] * aWeights.y +
-        uBones[clamp(int(aJoints.z), 0, 63)] * aWeights.z +
-        uBones[clamp(int(aJoints.w), 0, 63)] * aWeights.w;
+        uBones[clamp(int(aJoints.x + 0.5), 0, 47)] * aWeights.x +
+        uBones[clamp(int(aJoints.y + 0.5), 0, 47)] * aWeights.y +
+        uBones[clamp(int(aJoints.z + 0.5), 0, 47)] * aWeights.z +
+        uBones[clamp(int(aJoints.w + 0.5), 0, 47)] * aWeights.w;
     vUv = aUv;
     gl_Position = uLightViewProj * (uModel * skinMat * vec4(aPos, 1.0));
 }
@@ -314,7 +314,7 @@ void main() {
         float cosInner = uSunDiscParams.x;
         float cosOuter = cosInner - 0.004;
         float disc = smoothstep(cosOuter, cosInner, cosTheta);
-        float halo = pow(max(cosTheta, 0.0), 14.0) * uSunDiscParams.y;
+        float halo = pow(max(cosTheta, 0.0001), 14.0) * uSunDiscParams.y;
         col += uSunDiscColor * (disc * 1.4 + halo);
     }
     fragColor = vec4(col, 1.0);

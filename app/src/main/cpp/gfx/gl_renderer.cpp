@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdio>
 #include <cstring>
 
 #if __has_include("stb_image.h")
@@ -175,7 +176,15 @@ GlRenderer::~GlRenderer() {
     Shutdown();
 }
 
-bool GlRenderer::Init(uint32_t surface_w, uint32_t surface_h, uint32_t internal_w, uint32_t internal_h) {
+static std::string TrimGlLog(std::string s) {
+    while (!s.empty() && (s.back() == '\0' || s.back() == '\n' || s.back() == '\r' || s.back() == ' ' || s.back() == '\t')) {
+        s.pop_back();
+    }
+    return s;
+}
+
+bool GlRenderer::Init(uint32_t surface_w, uint32_t surface_h, uint32_t internal_w, uint32_t internal_h,
+                      std::string* out_error) {
     Shutdown();
     surface_w_ = std::max(1u, surface_w);
     surface_h_ = std::max(1u, surface_h);
@@ -188,18 +197,44 @@ bool GlRenderer::Init(uint32_t surface_w, uint32_t surface_h, uint32_t internal_
     target_render_fps_ = 60.0f;
     scale_eval_accum_ = 0.0f;
 
-    std::string err;
-    sprite_prog_ = CompileProgram(shaders::kSpriteVert, shaders::kSpriteFrag, &err);
-    instanced_prog_ = CompileProgram(shaders::kInstancedVert, shaders::kInstancedFrag, &err);
-    skinned_prog_ = CompileProgram(shaders::kSkinnedVert, shaders::kInstancedFrag, &err);
-    shadow_prog_ = CompileProgram(shaders::kShadowVert, shaders::kShadowFrag, &err);
-    shadow_skinned_prog_ = CompileProgram(shaders::kShadowSkinnedVert, shaders::kShadowFrag, &err);
-    screen_prog_ = CompileProgram(shaders::kScreenVert, shaders::kScreenFrag, &err);
-    sky_prog_ = CompileProgram(shaders::kSkyVert, shaders::kSkyFrag, &err);
-    billboard_prog_ = CompileProgram(shaders::kBillboardVert, shaders::kBillboardFrag, &err);
-    if (!sprite_prog_ || !instanced_prog_ || !skinned_prog_ || !shadow_prog_ ||
-        !shadow_skinned_prog_ || !screen_prog_ || !sky_prog_ || !billboard_prog_) {
-        LOGE("Failed to compile built-in GLES 3.0 shaders: %s", err.c_str());
+    const char* gv = reinterpret_cast<const char*>(glGetString(GL_VENDOR));
+    const char* gr = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
+    const char* gver = reinterpret_cast<const char*>(glGetString(GL_VERSION));
+    gl_vendor_ = gv ? gv : "Unknown";
+    gl_renderer_ = gr ? gr : "Unknown";
+    gl_version_ = gver ? gver : "OpenGL ES 3.0";
+
+    GLint max_vert_uniforms = 0;
+    glGetIntegerv(GL_MAX_VERTEX_UNIFORM_VECTORS, &max_vert_uniforms);
+    LOGI("GL info: %s | %s | %s | GL_MAX_VERTEX_UNIFORM_VECTORS=%d",
+         gl_vendor_.c_str(), gl_renderer_.c_str(), gl_version_.c_str(), max_vert_uniforms);
+
+    auto compile_named = [&](const char* name, const char* vert, const char* frag, GLuint* out_prog, bool required) -> bool {
+        std::string err;
+        GLuint prog = CompileProgram(vert, frag, &err);
+        if (!prog) {
+            err = TrimGlLog(std::move(err));
+            const std::string detail = std::string("Shader '") + name + "' failed: " + (err.empty() ? "unknown error" : err);
+            LOGE("%s", detail.c_str());
+            if (required) {
+                if (out_error) *out_error = detail;
+                return false;
+            }
+            *out_prog = 0;
+            return true;
+        }
+        *out_prog = prog;
+        return true;
+    };
+
+    if (!compile_named("sprite", shaders::kSpriteVert, shaders::kSpriteFrag, &sprite_prog_, true) ||
+        !compile_named("instanced", shaders::kInstancedVert, shaders::kInstancedFrag, &instanced_prog_, true) ||
+        !compile_named("skinned", shaders::kSkinnedVert, shaders::kInstancedFrag, &skinned_prog_, false) ||
+        !compile_named("shadow", shaders::kShadowVert, shaders::kShadowFrag, &shadow_prog_, true) ||
+        !compile_named("shadow_skinned", shaders::kShadowSkinnedVert, shaders::kShadowFrag, &shadow_skinned_prog_, false) ||
+        !compile_named("screen", shaders::kScreenVert, shaders::kScreenFrag, &screen_prog_, true) ||
+        !compile_named("sky", shaders::kSkyVert, shaders::kSkyFrag, &sky_prog_, true) ||
+        !compile_named("billboard", shaders::kBillboardVert, shaders::kBillboardFrag, &billboard_prog_, true)) {
         return false;
     }
 
@@ -208,16 +243,26 @@ bool GlRenderer::Init(uint32_t surface_w, uint32_t surface_h, uint32_t internal_
     InitSpriteBatcher();
 
     // Pass 1: Main FBO (internal resolution)
-    if (!CreateFrameTarget(main_fbo_, internal_w_, internal_h_, true)) {
-        LOGE("Failed to create Main FBO (%ux%u)", internal_w_, internal_h_);
+    std::string fbo_err;
+    if (!CreateFrameTarget(main_fbo_, internal_w_, internal_h_, true, &fbo_err)) {
+        char buf[192];
+        std::snprintf(buf, sizeof(buf), "Main FBO %ux%u incomplete: %s",
+                      internal_w_, internal_h_, fbo_err.empty() ? "unknown" : fbo_err.c_str());
+        LOGE("%s", buf);
+        if (out_error) *out_error = buf;
         return false;
     }
 
     // Pass 2: Light FBO (1/4 resolution for additive glow — saves huge PowerVR fillrate)
     const uint32_t lw = std::max(64u, internal_w_ / 4u);
     const uint32_t lh = std::max(36u, internal_h_ / 4u);
-    if (!CreateFrameTarget(light_fbo_, lw, lh, false)) {
-        LOGE("Failed to create Light FBO (%ux%u)", lw, lh);
+    fbo_err.clear();
+    if (!CreateFrameTarget(light_fbo_, lw, lh, false, &fbo_err)) {
+        char buf[192];
+        std::snprintf(buf, sizeof(buf), "Light FBO %ux%u incomplete: %s",
+                      lw, lh, fbo_err.empty() ? "unknown" : fbo_err.c_str());
+        LOGE("%s", buf);
+        if (out_error) *out_error = buf;
         return false;
     }
 
@@ -232,18 +277,13 @@ bool GlRenderer::Init(uint32_t surface_w, uint32_t surface_h, uint32_t internal_
     glCullFace(GL_BACK);
     glFrontFace(GL_CCW);
 
-    const char* gv = reinterpret_cast<const char*>(glGetString(GL_VENDOR));
-    const char* gr = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
-    const char* gver = reinterpret_cast<const char*>(glGetString(GL_VERSION));
-    gl_vendor_ = gv ? gv : "Unknown";
-    gl_renderer_ = gr ? gr : "Unknown";
-    gl_version_ = gver ? gver : "OpenGL ES 3.0";
     astc_supported_ = SupportsAstcLdr();
 
     initialized_ = true;
-    LOGI("GlRenderer initialized (%s | %s): surface=%ux%u, mainFBO=%ux%u, lightFBO=%ux%u, ASTC=%d",
+    LOGI("GlRenderer initialized (%s | %s): surface=%ux%u, mainFBO=%ux%u, lightFBO=%ux%u, ASTC=%d, skinned=%d",
          gl_renderer_.c_str(), gl_version_.c_str(),
-         surface_w_, surface_h_, internal_w_, internal_h_, lw, lh, astc_supported_ ? 1 : 0);
+         surface_w_, surface_h_, internal_w_, internal_h_, lw, lh,
+         astc_supported_ ? 1 : 0, skinned_prog_ ? 1 : 0);
     return true;
 }
 
@@ -471,7 +511,8 @@ void GlRenderer::InitSpriteBatcher() {
     glBindVertexArray(0);
 }
 
-bool GlRenderer::CreateFrameTarget(FrameTarget& target, uint32_t w, uint32_t h, bool with_depth_stencil) {
+bool GlRenderer::CreateFrameTarget(FrameTarget& target, uint32_t w, uint32_t h, bool with_depth_stencil,
+                                   std::string* out_error) {
     DestroyFrameTarget(target);
     target.width = w;
     target.height = h;
@@ -488,16 +529,53 @@ bool GlRenderer::CreateFrameTarget(FrameTarget& target, uint32_t w, uint32_t h, 
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, static_cast<GLsizei>(w), static_cast<GLsizei>(h), 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, target.color_tex, 0);
 
+    GLenum status = GL_FRAMEBUFFER_COMPLETE;
     if (with_depth_stencil) {
+        struct DepthCandidate {
+            GLenum format;
+            GLenum attachment;
+            const char* name;
+        };
+        const DepthCandidate candidates[] = {
+            {GL_DEPTH24_STENCIL8, GL_DEPTH_STENCIL_ATTACHMENT, "DEPTH24_STENCIL8"},
+            {GL_DEPTH_COMPONENT24, GL_DEPTH_ATTACHMENT, "DEPTH_COMPONENT24"},
+            {GL_DEPTH_COMPONENT16, GL_DEPTH_ATTACHMENT, "DEPTH_COMPONENT16"},
+        };
         glGenRenderbuffers(1, &target.depth_stencil_rbo);
         glBindRenderbuffer(GL_RENDERBUFFER, target.depth_stencil_rbo);
-        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, static_cast<GLsizei>(w), static_cast<GLsizei>(h));
-        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, target.depth_stencil_rbo);
+        bool depth_ok = false;
+        for (const auto& c : candidates) {
+            glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, 0);
+            glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, 0);
+            glRenderbufferStorage(GL_RENDERBUFFER, c.format, static_cast<GLsizei>(w), static_cast<GLsizei>(h));
+            glFramebufferRenderbuffer(GL_FRAMEBUFFER, c.attachment, GL_RENDERBUFFER, target.depth_stencil_rbo);
+            status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+            if (status == GL_FRAMEBUFFER_COMPLETE) {
+                LOGI("FBO %ux%u using %s", w, h, c.name);
+                depth_ok = true;
+                break;
+            }
+            LOGE("FBO %ux%u attempt %s failed: status=0x%x", w, h, c.name, static_cast<unsigned>(status));
+        }
+        if (!depth_ok && out_error) {
+            char buf[96];
+            std::snprintf(buf, sizeof(buf), "status=0x%x (depth formats rejected)", static_cast<unsigned>(status));
+            *out_error = buf;
+        }
+    } else {
+        status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+        if (status != GL_FRAMEBUFFER_COMPLETE && out_error) {
+            char buf[64];
+            std::snprintf(buf, sizeof(buf), "status=0x%x", static_cast<unsigned>(status));
+            *out_error = buf;
+        }
     }
 
-    const bool ok = (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
+    const bool ok = (status == GL_FRAMEBUFFER_COMPLETE);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     if (!ok) {
+        LOGE("CreateFrameTarget %ux%u (depth=%d) failed: status=0x%x",
+             w, h, with_depth_stencil ? 1 : 0, static_cast<unsigned>(status));
         DestroyFrameTarget(target);
     }
     return ok;
@@ -2340,6 +2418,7 @@ void GlRenderer::DrawAnimatedModel(uint32_t model_id, const float model_mat4[16]
         auto sit = shaders_.find(shader_id);
         if (sit != shaders_.end()) prog = sit->second;
     }
+    if (!prog) return;
     glUseProgram(prog);
     const float zero_emissive[3]{0.0f, 0.0f, 0.0f};
     GLint mdl_loc = glGetUniformLocation(prog, "uModel");

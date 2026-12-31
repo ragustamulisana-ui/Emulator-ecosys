@@ -80,7 +80,7 @@ struct GltfAnimationClip {
 };
 
 struct GltfAnimatedModel {
-    static constexpr uint32_t kMaxBones = 64;
+    static constexpr uint32_t kMaxBones = 48;
     std::vector<GltfSkeletonNode> nodes;
     std::vector<int32_t> joint_nodes;
     std::vector<float> inv_bind_matrices; // 16 floats * joint_nodes.size()
