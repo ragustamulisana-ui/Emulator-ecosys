@@ -1,0 +1,34 @@
+{
+  "rom_id": "myrom_tester_v8",
+  "title": "MyROM Tester v8",
+  "cover": "cover.png",
+  "entry": "main.lua",
+  "internal_width": 960,
+  "internal_height": 540,
+  "target_fps": 60,
+  "enable_bloom": true,
+  "enable_cas": true,
+  "cas_sharpness": 0.45,
+  "controls": {
+    "show_dpad": false,
+    "show_analog_stick": true,
+    "show_right_stick": false,
+    "show_face_buttons": true,
+    "show_start_select": true,
+    "auto_hide_on_gamepad": true,
+    "opacity": 0.80,
+    "labels": {
+      "A": "JUMP",
+      "B": "DASH",
+      "X": "QUAL",
+      "Y": "SAVE",
+      "START": "MENU",
+      "SELECT": "CHECK"
+    }
+  },
+  "overlay": {
+    "show_stats": true,
+    "stats_corner": "top_left",
+    "safe_area_padding": true
+  }
+}

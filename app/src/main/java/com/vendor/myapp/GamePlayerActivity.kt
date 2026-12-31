@@ -84,6 +84,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -268,6 +269,8 @@ private fun PlayerScreen(
     val nativeToast by bridge.nativeToast.collectAsStateWithLifecycle()
     val nativePrompt by bridge.nativePrompt.collectAsStateWithLifecycle()
     val nativeDialog by bridge.nativeDialog.collectAsStateWithLifecycle()
+    val declarativeScreen by bridge.declarativeScreen.collectAsStateWithLifecycle()
+    val keepScreenOn by bridge.keepScreenOn.collectAsStateWithLifecycle()
     var showControls by remember { mutableStateOf(initialSettings.showVirtualGamepad) }
     var userToggledControls by remember { mutableStateOf(false) }
     var showConsole by remember { mutableStateOf(false) }
@@ -276,6 +279,15 @@ private fun PlayerScreen(
 
     val activity = context as? GamePlayerActivity
     var autoHiddenByGamepad by remember { mutableStateOf(false) }
+
+    LaunchedEffect(keepScreenOn, activity) {
+        val win = activity?.window ?: return@LaunchedEffect
+        if (keepScreenOn) {
+            win.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            win.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
 
     LaunchedEffect(nativeToast?.id) {
         val t = nativeToast ?: return@LaunchedEffect
@@ -460,14 +472,33 @@ private fun PlayerScreen(
         }
 
         // 2b. Native Screen-Resolution Game Overlays driven by Lua ui.*
+        val hudPos = nativeHud?.position ?: "top_center"
+        val hudAlign = when (hudPos) {
+            "top_left" -> Alignment.TopStart
+            "top_right" -> Alignment.TopEnd
+            "bottom_left" -> Alignment.BottomStart
+            "bottom_center" -> Alignment.BottomCenter
+            "bottom_right" -> Alignment.BottomEnd
+            else -> Alignment.TopCenter
+        }
+        val hudTopPad = when (hudPos) {
+            "top_bar" -> 46.dp
+            "top_left", "top_right", "top_center" -> 56.dp
+            else -> 12.dp
+        }
+        val hudBottomPad = when (hudPos) {
+            "bottom_left", "bottom_center", "bottom_right" -> if (showControls) 16.dp else 14.dp
+            else -> 12.dp
+        }
+
         AnimatedVisibility(
             visible = nativeHud != null,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
-                .align(Alignment.TopCenter)
+                .align(hudAlign)
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(top = 56.dp, start = 16.dp, end = 16.dp),
+                .padding(top = hudTopPad, bottom = hudBottomPad, start = 16.dp, end = 16.dp),
         ) {
             nativeHud?.let { hud ->
                 NativeHudOverlay(hud = hud)
@@ -481,7 +512,11 @@ private fun PlayerScreen(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(top = if (nativeHud != null) 114.dp else 56.dp, start = 20.dp, end = 20.dp),
+                .padding(
+                    top = if (nativeHud != null && (hudPos == "top_center" || hudPos == "top_bar")) 114.dp else 56.dp,
+                    start = 20.dp,
+                    end = 20.dp,
+                ),
         ) {
             nativeToast?.let { toast ->
                 NativeToastOverlay(text = toast.text)
@@ -518,6 +553,17 @@ private fun PlayerScreen(
                     onDismiss = { bridge.dismissDialog() },
                 )
             }
+        }
+
+        // 2c. Full Declarative Compose UI Tree driven by Lua ui.set_screen / ui.patch
+        declarativeScreen?.let { rootNode ->
+            DeclarativeUiOverlay(
+                root = rootNode,
+                bridge = bridge,
+                onEvent = { id, event, value ->
+                    bridge.sendUiEvent(id, event, value)
+                },
+            )
         }
 
         // 3. Top Runtime HUD & Controls Bar
@@ -669,7 +715,10 @@ private fun PlayerScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(
                                 onClick = {
-                                    val allLogs = engineLogs.joinToString("\n")
+                                    val statsHeader = "[PROFILER] FPS=${telemetry.fps.toInt()} RSS=${telemetry.memoryKb / 1024}MB " +
+                                        "Lua=${telemetry.luaHeapKb}KB VRAM(Tex=${telemetry.texVramKb}KB,Mesh=${telemetry.meshVramKb}KB,FBO=${telemetry.fboVramKb}KB) " +
+                                        "Draws=${telemetry.drawCalls} Inst=${telemetry.instances} Tris=${telemetry.triangles} ShadowTris=${telemetry.shadowTriangles}"
+                                    val allLogs = (listOf(statsHeader) + engineLogs).joinToString("\n")
                                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                     cm.setPrimaryClip(ClipData.newPlainText("MyRom Console", allLogs))
                                     Toast.makeText(context, context.getString(R.string.toast_logs_copied), Toast.LENGTH_SHORT).show()
@@ -687,6 +736,42 @@ private fun PlayerScreen(
                         }
                     }
                     Spacer(Modifier.height(6.dp))
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0xFF071018),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, Color(0xFF1E3242), RoundedCornerShape(10.dp))
+                            .testTag("engine_profiler_card"),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            val totalVramKb = telemetry.texVramKb + telemetry.meshVramKb + telemetry.fboVramKb
+                            Text(
+                                text = "RAM ${telemetry.memoryKb / 1024} MB · Lua ${telemetry.luaHeapKb} KB · VRAM ${totalVramKb} KB",
+                                color = Color(0xFF38BDF8),
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = FontFamily.Monospace,
+                            )
+                            Text(
+                                text = "Tex ${telemetry.texVramKb} KB · Mesh ${telemetry.meshVramKb} KB · FBO ${telemetry.fboVramKb} KB",
+                                color = Color(0xFF94A3B8),
+                                fontSize = 10.sp,
+                                fontFamily = FontFamily.Monospace,
+                            )
+                            val shadowSuffix = if (telemetry.shadowTriangles > 0) " (${telemetry.shadowTriangles} shdw)" else ""
+                            Text(
+                                text = "GPU ${telemetry.drawCalls} draws · ${telemetry.instances} inst · ${telemetry.triangles} tris$shadowSuffix",
+                                color = Color(0xFFA7F3D0),
+                                fontSize = 10.sp,
+                                fontFamily = FontFamily.Monospace,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
                     Text(
                         text = if (engineLogs.isEmpty()) "(Belum ada output log / print())" else engineLogs.joinToString("\n"),
                         color = Color(0xFFE2E8F0),
@@ -695,7 +780,7 @@ private fun PlayerScreen(
                         fontFamily = FontFamily.Monospace,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 160.dp)
+                            .heightIn(max = 150.dp)
                             .verticalScroll(rememberScrollState()),
                     )
                 }
@@ -830,18 +915,48 @@ private fun StatsPill(isDevMode: Boolean, telemetry: EngineTelemetry) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun NativeHudOverlay(hud: NativeHudState) {
+    val bgBase = when (hud.theme) {
+        "glass" -> Color(0xFF10202E)
+        "warm" -> Color(0xFF211710)
+        "emerald" -> Color(0xFF0A1D18)
+        "minimal" -> Color(0xFF070B10)
+        else -> Color(0xFF0B141D)
+    }
+    val borderCol = when (hud.theme) {
+        "glass" -> Color(0xFF476C8A)
+        "warm" -> Color(0xFF6B4C35)
+        "emerald" -> Color(0xFF1F5C4B)
+        "minimal" -> Color.Transparent
+        else -> Color(0xFF223647)
+    }
+    val hPad = if (hud.compact) 9.dp else 12.dp
+    val vPad = if (hud.compact) 5.dp else 7.dp
+    val itemGap = if (hud.compact) 8.dp else 12.dp
+    val textSp = if (hud.compact) 11.sp else 12.sp
+    val subTextSp = if (hud.compact) 10.sp else 11.sp
+
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = Color(0xFF0B141D).copy(alpha = 0.86f),
+        shape = RoundedCornerShape(if (hud.compact) 10.dp else 14.dp),
+        color = bgBase.copy(alpha = hud.alpha),
         modifier = Modifier
+            .graphicsLayer {
+                scaleX = hud.scale
+                scaleY = hud.scale
+            }
             .widthIn(max = 680.dp)
-            .border(1.dp, Color(0xFF223647), RoundedCornerShape(14.dp))
+            .then(
+                if (borderCol != Color.Transparent) {
+                    Modifier.border(1.dp, borderCol, RoundedCornerShape(if (hud.compact) 10.dp else 14.dp))
+                } else {
+                    Modifier
+                }
+            )
             .testTag("native_hud_overlay"),
     ) {
         FlowRow(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(horizontal = hPad, vertical = vPad),
+            horizontalArrangement = Arrangement.spacedBy(itemGap),
+            verticalArrangement = Arrangement.spacedBy(if (hud.compact) 4.dp else 6.dp),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             if (hud.day != null || hud.season != null || hud.time != null) {
@@ -853,7 +968,7 @@ private fun NativeHudOverlay(hud: NativeHudState) {
                         imageVector = Icons.Rounded.Schedule,
                         contentDescription = null,
                         tint = Color(0xFF38BDF8),
-                        modifier = Modifier.size(15.dp),
+                        modifier = Modifier.size(if (hud.compact) 13.dp else 15.dp),
                     )
                     val dateParts = buildList {
                         hud.season?.let { add(it) }
@@ -863,7 +978,7 @@ private fun NativeHudOverlay(hud: NativeHudState) {
                     Text(
                         text = dateParts.joinToString(" · "),
                         color = Color(0xFFE2E8F0),
-                        fontSize = 12.sp,
+                        fontSize = textSp,
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
@@ -875,6 +990,7 @@ private fun NativeHudOverlay(hud: NativeHudState) {
                     tint = Color(0xFFF43F5E),
                     label = "${hud.hp.toInt()}/${hud.maxHp.toInt()}",
                     fraction = (hud.hp / hud.maxHp).coerceIn(0f, 1f),
+                    compact = hud.compact,
                 )
             }
 
@@ -884,6 +1000,7 @@ private fun NativeHudOverlay(hud: NativeHudState) {
                     tint = Color(0xFF34D399),
                     label = "${hud.energy.toInt()}/${hud.maxEnergy.toInt()}",
                     fraction = (hud.energy / hud.maxEnergy).coerceIn(0f, 1f),
+                    compact = hud.compact,
                 )
             }
 
@@ -896,12 +1013,12 @@ private fun NativeHudOverlay(hud: NativeHudState) {
                         imageVector = Icons.Rounded.MonetizationOn,
                         contentDescription = null,
                         tint = Color(0xFFFBBF24),
-                        modifier = Modifier.size(15.dp),
+                        modifier = Modifier.size(if (hud.compact) 13.dp else 15.dp),
                     )
                     Text(
                         text = "${hud.gold} G",
                         color = Color(0xFFFDE68A),
-                        fontSize = 12.sp,
+                        fontSize = textSp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace,
                     )
@@ -928,7 +1045,7 @@ private fun NativeHudOverlay(hud: NativeHudState) {
                         Text(
                             text = hud.tool,
                             color = Color(0xFFDBEAFE),
-                            fontSize = 11.sp,
+                            fontSize = subTextSp,
                             fontWeight = FontWeight.Bold,
                         )
                     }
@@ -939,7 +1056,7 @@ private fun NativeHudOverlay(hud: NativeHudState) {
                 Text(
                     text = it,
                     color = Color(0xFF94A3B8),
-                    fontSize = 11.sp,
+                    fontSize = subTextSp,
                     fontWeight = FontWeight.Medium,
                 )
             }
@@ -948,7 +1065,7 @@ private fun NativeHudOverlay(hud: NativeHudState) {
                 Text(
                     text = it,
                     color = Color(0xFFA7F3D0),
-                    fontSize = 11.sp,
+                    fontSize = subTextSp,
                     fontWeight = FontWeight.Medium,
                 )
             }
@@ -957,7 +1074,7 @@ private fun NativeHudOverlay(hud: NativeHudState) {
                 Text(
                     text = "$k: $v",
                     color = Color(0xFFCBD5E1),
-                    fontSize = 11.sp,
+                    fontSize = subTextSp,
                     fontFamily = FontFamily.Monospace,
                 )
             }
@@ -971,21 +1088,22 @@ private fun HudBarChip(
     tint: Color,
     label: String,
     fraction: Float,
+    compact: Boolean = false,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp),
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
             tint = tint,
-            modifier = Modifier.size(15.dp),
+            modifier = Modifier.size(if (compact) 13.dp else 15.dp),
         )
         Box(
             modifier = Modifier
-                .width(68.dp)
-                .height(8.dp)
+                .width(if (compact) 52.dp else 68.dp)
+                .height(if (compact) 7.dp else 8.dp)
                 .clip(RoundedCornerShape(4.dp))
                 .background(Color(0xFF1E293B)),
         ) {

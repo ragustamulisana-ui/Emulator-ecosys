@@ -81,6 +81,8 @@ public:
     const std::vector<TocEntry>& Entries() const { return entries_; }
 
     bool Exists(std::string_view rel_path) const;
+    bool GetFileSize(std::string_view rel_path, uint64_t& out_size) const;
+    std::vector<std::string> ListDir(std::string_view prefix) const;
     bool ReadAsset(std::string_view rel_path, std::vector<uint8_t>& out_bytes, std::string* out_error = nullptr) const;
     bool ReadText(std::string_view rel_path, std::string& out_text, std::string* out_error = nullptr) const;
 

@@ -22,6 +22,9 @@ jmethodID g_mid_on_controls_layout = nullptr;
 jmethodID g_mid_on_overlay_config = nullptr;
 jmethodID g_mid_on_engine_log = nullptr;
 jmethodID g_mid_on_ui_event = nullptr;
+jmethodID g_mid_on_delete_save = nullptr;
+jmethodID g_mid_on_list_saves = nullptr;
+jmethodID g_mid_on_set_keep_screen_on = nullptr;
 
 class ScopedJniEnv {
 public:
@@ -78,6 +81,9 @@ Java_com_vendor_myapp_EngineBridge_nativeStart(
     g_mid_on_overlay_config  = env->GetMethodID(cls, "onNativeOverlayConfig", "(Ljava/lang/String;)V");
     g_mid_on_engine_log      = env->GetMethodID(cls, "onNativeEngineLog", "(Ljava/lang/String;)V");
     g_mid_on_ui_event        = env->GetMethodID(cls, "onNativeUiEvent", "(Ljava/lang/String;Ljava/lang/String;)V");
+    g_mid_on_delete_save     = env->GetMethodID(cls, "onNativeDeleteSave", "(Ljava/lang/String;Ljava/lang/String;)Z");
+    g_mid_on_list_saves      = env->GetMethodID(cls, "onNativeListSaves", "(Ljava/lang/String;)[Ljava/lang/String;");
+    g_mid_on_set_keep_screen_on = env->GetMethodID(cls, "onNativeSetKeepScreenOn", "(Z)V");
 
     myengine::HostCallbacks cb;
     cb.on_lua_error = [](const std::string& err) {
@@ -117,6 +123,43 @@ Java_com_vendor_myapp_EngineBridge_nativeStart(
         j.get()->DeleteLocalRef(jrom);
         j.get()->DeleteLocalRef(jkey);
         return out;
+    };
+    cb.on_delete_save = [](const std::string& rom_id, const std::string& key) -> bool {
+        ScopedJniEnv j;
+        if (!j.get() || !g_bridge_global || !g_mid_on_delete_save) return false;
+        jstring jrom = j.get()->NewStringUTF(rom_id.c_str());
+        jstring jkey = j.get()->NewStringUTF(key.c_str());
+        jboolean ok = j.get()->CallBooleanMethod(g_bridge_global, g_mid_on_delete_save, jrom, jkey);
+        j.get()->DeleteLocalRef(jrom);
+        j.get()->DeleteLocalRef(jkey);
+        return ok == JNI_TRUE;
+    };
+    cb.on_list_saves = [](const std::string& rom_id) -> std::vector<std::string> {
+        std::vector<std::string> out;
+        ScopedJniEnv j;
+        if (!j.get() || !g_bridge_global || !g_mid_on_list_saves) return out;
+        jstring jrom = j.get()->NewStringUTF(rom_id.c_str());
+        auto arr = static_cast<jobjectArray>(j.get()->CallObjectMethod(g_bridge_global, g_mid_on_list_saves, jrom));
+        j.get()->DeleteLocalRef(jrom);
+        if (arr) {
+            const jsize len = j.get()->GetArrayLength(arr);
+            out.reserve(static_cast<size_t>(len));
+            for (jsize i = 0; i < len; ++i) {
+                auto elem = static_cast<jstring>(j.get()->GetObjectArrayElement(arr, i));
+                if (elem) {
+                    out.push_back(FromJString(j.get(), elem));
+                    j.get()->DeleteLocalRef(elem);
+                }
+            }
+            j.get()->DeleteLocalRef(arr);
+        }
+        return out;
+    };
+    cb.on_set_keep_screen_on = [](bool keep_on) {
+        ScopedJniEnv j;
+        if (j.get() && g_bridge_global && g_mid_on_set_keep_screen_on) {
+            j.get()->CallVoidMethod(g_bridge_global, g_mid_on_set_keep_screen_on, keep_on ? JNI_TRUE : JNI_FALSE);
+        }
     };
     cb.on_http_request = [](const myengine::NetRequestPayload& req) {
         ScopedJniEnv j;
@@ -232,20 +275,34 @@ Java_com_vendor_myapp_EngineBridge_nativeDeliverNetResponse(
     g_engine->DeliverNetResponse(request_id, status_code, FromJString(env, body), FromJString(env, error));
 }
 
+extern "C" JNIEXPORT void JNICALL
+Java_com_vendor_myapp_EngineBridge_nativeSendUiEvent(
+    JNIEnv* env, jobject, jstring id, jstring event, jstring value
+) {
+    if (!g_engine) return;
+    g_engine->SendUiEvent(FromJString(env, id), FromJString(env, event), FromJString(env, value));
+}
+
 extern "C" JNIEXPORT jfloatArray JNICALL
 Java_com_vendor_myapp_EngineBridge_nativeGetTelemetry(JNIEnv* env, jobject) {
-    jfloatArray arr = env->NewFloatArray(6);
-    jfloat vals[6] = {0, 0, 0, 0, 0, 0};
+    jfloatArray arr = env->NewFloatArray(12);
+    jfloat vals[12] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
     if (g_engine) {
         const auto t = g_engine->GetTelemetry();
-        vals[0] = t.fps;
-        vals[1] = static_cast<float>(t.memory_kb);
-        vals[2] = static_cast<float>(t.draw_calls);
-        vals[3] = static_cast<float>(t.instances);
-        vals[4] = static_cast<float>(t.main_w);
-        vals[5] = static_cast<float>(t.main_h);
+        vals[0]  = t.fps;
+        vals[1]  = static_cast<float>(t.memory_kb);
+        vals[2]  = static_cast<float>(t.draw_calls);
+        vals[3]  = static_cast<float>(t.instances);
+        vals[4]  = static_cast<float>(t.main_w);
+        vals[5]  = static_cast<float>(t.main_h);
+        vals[6]  = static_cast<float>(t.tex_vram_kb);
+        vals[7]  = static_cast<float>(t.mesh_vram_kb);
+        vals[8]  = static_cast<float>(t.fbo_vram_kb);
+        vals[9]  = static_cast<float>(t.lua_heap_kb);
+        vals[10] = static_cast<float>(t.triangles);
+        vals[11] = static_cast<float>(t.shadow_triangles);
     }
-    env->SetFloatArrayRegion(arr, 0, 6, vals);
+    env->SetFloatArrayRegion(arr, 0, 12, vals);
     return arr;
 }
 

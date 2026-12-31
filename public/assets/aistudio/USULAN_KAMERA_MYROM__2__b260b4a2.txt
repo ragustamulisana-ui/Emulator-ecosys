@@ -1,0 +1,307 @@
+BLUEPRINT FULL-FEATURE & ROADMAP MASA DEPAN — MYROM ENGINE (MYROM1)
+==================================================================
+Tanggal pembaruan : 30 Desember 2026 (Pasca uji nyata MyRom v5)
+Target perangkat  : ARM64 / PowerVR Rogue GE8320 / GLES 3.2 / 720x1520 @ 60Hz
+Konteks uji       : Lembah Mentari (960x540, 15-24 FPS, 89-186 MB RAM)
+
+PRINSIP UTAMA (AGAR TIDAK SELALU MENUNGGU UPDATE APK):
+  1. Engine hanya menyediakan PRIMITIF UMUM yang bisa dirakit dari Lua/JSON
+     (bukan tampilan/logika khusus 1 game yang di-hardcode di Kotlin/C++).
+  2. Setiap fitur baru (UI, input, shader, bayangan, partikel, animasi,
+     audio, kamera) WAJIB bisa dikontrol penuh secara dinamis saat runtime
+     dari Lua — sehingga game bebas berkembang 100% tanpa update APK lagi.
+  3. Wajib ada Capability Discovery (engine.get_api_version /
+     engine.get_capabilities) agar satu ROM otomatis aktifkan fitur terbaik
+     sesuai versi APK tanpa pernah crash.
+
+========================================================================
+BAGIAN 1 — PERBAIKAN KRITIS HASIL UJI v5 (WAJIB BERES LEBIH DULU)
+========================================================================
+Yang SUDAH BAGUS di v5 (pertahankan!):
+  [OK] Shadow map 512x512 PCF 4-tap sudah tampil halus di terrain & objek.
+  [OK] Gradien langit 3-warna, frustum culling, COLOR_0, cover 480x300.
+  [OK] Toast, prompt, & dialog Sari native Jetpack Compose sangat tajam.
+  [OK] KTX v1 (ETC2) & audio RAW streaming berjalan stabil.
+
+Bug kritis v5 yang harus diperbaiki segera:
+  1. Multi-Touch Analog Kiri + Geser Kamera Area Bebas (PRIORITAS P0):
+     - Masalah: Saat jari kiri menahan analog stick, jari kanan di layar
+       kosong TIDAK menggerakkan input.get_camera_drag() (dianggap pinch
+       atau dihentikan karena pointerCount global >= 2).
+     - Solusi: Pisahkan pelacakan pointerId per zona:
+       * Pointer pada analog kiri -> milik analog kiri saja.
+       * Pointer pada tombol virtual -> milik tombol tersebut saja.
+       * Sisa pointer area bebas -> dihitung sendiri (1 pointer = drag
+         kamera, >=2 pointer BEBAS = pinch zoom).
+     - Pastikan input.get_touch(idx) SELALU melaporkan semua sentuhan
+       area bebas beserta pointerId unik yang stabil (bukan index array).
+
+  2. Posisi & Ukuran Fleksibel untuk ui.set_hud():
+     - Masalah: Saat ini ui.set_hud() selalu menggambar bar penuh di atas
+       sehingga menutupi langit/kincir angin dan tidak bisa dipindah ke
+       pojok dari Lua/rom.json.
+     - Solusi sementara & jangka panjang: tambahkan opsi position, compact,
+       width/scale, alpha, dan theme di ui.set_hud() — serta wujudkan
+       sistem UI deklaratif penuh pada Bagian 3 di bawah.
+
+  3. Audit RAM & Performa PowerVR GE8320 (89 MB -> 186 MB di v5):
+     - Tambahkan breakdown VRAM/RAM (Tekstur, Mesh, FBO/Shadow, Compose UI,
+       Lua heap) di Engine Console agar penyebab lonjakan mudah dilacak.
+     - Sediakan kontrol update_every_n_frames & distance pada shadow map.
+
+========================================================================
+BAGIAN 2 — CAPABILITY DISCOVERY & KONTRAK KOMPATIBILITAS MASA DEPAN
+========================================================================
+Agar developer ROM & pembuat engine tidak saling menunggu:
+  - engine.get_version() -> "1.6.0"
+  - engine.get_api_level() -> integer (mis. 6)
+  - engine.has(cap_name) -> bool
+      Contoh: "ui_declarative", "multitouch_isolated", "shader_shadows",
+              "skinned_glb", "point_lights", "audio_3d", "gpu_particles",
+              "gyro", "astc_ktx", "hot_reload"
+  - engine.get_capabilities() -> table semua capability aktif
+  - Di rom.json:
+      "engine": {
+        "min_api_level": 5,
+        "recommended_api_level": 6,
+        "optional_features": ["shader_shadows", "skinned_glb", "audio_3d"]
+      }
+
+========================================================================
+BAGIAN 3 — SISTEM UI DEKLARATIF NATIVE (PENGGANTI HARDCODE HUD)
+========================================================================
+Sekali dibangun di Jetpack Compose, SEMUA jenis UI game (HUD pojok,
+inventaris grid, toko, crafting, quest log, peta mini, menu jeda, dialog
+bercabang, pengaturan sensitivitas, layar loading) bisa dibuat 100% dari
+Lua dengan ketajaman layar native HP — TANPA PERNAH UPDATE APK LAGI!
+
+API Inti yang diusulkan:
+  - ui.set_screen(layout_table)        -- render pohon komponen Compose
+  - ui.patch(node_id, props_table)     -- update cepat 1 elemen (tanpa rebuild)
+  - ui.remove(node_id) / ui.clear_all()
+  - ui.on_event(function(id, event, value) ... end)
+      event: "click" | "change" | "toggle" | "submit" | "close"
+
+Primitif komponen minimal yang mencakup 99% kebutuhan game:
+  - Layout  : box, row, column, scroll, overlay (anchor + margin + safe_area)
+  - Tampilan: text (size, color, align, font), image (path VFS, tint, crop),
+              progress (value, max, color, track), divider, spacer, badge
+  - Interaksi: button, icon_button, toggle, slider, tab_bar, grid_list,
+               input_text, modal/card
+  - Gaya    : bg, border_color, border_width, radius, padding, alpha,
+              width, height, visible, z_index
+  - Helper cepat (tetap dipertahankan):
+      ui.set_hud(tbl)  -- mendukung position="top_left|top_right|top_bar|
+                          bottom_left", compact=true, scale=0.85, alpha=0.85
+      ui.toast(msg, sec, opts)
+      ui.prompt(msg, opts)
+      ui.show_dialog(tbl) / ui.hide_dialog()
+
+========================================================================
+BAGIAN 4 — SISTEM INPUT, MULTI-TOUCH & KONTROL DINAMIS PENUH
+========================================================================
+Semua game (farming, RPG, FPS/TPS, balap, strategi) bebas mengatur input:
+
+a) Multi-Touch Sejati & Gestur Terisolasi:
+   - Pointer zona analog kiri, tombol virtual, dan layar bebas diproses
+     INDEPENDEN per pointerId (dukung >= 5 jari bersamaan).
+   - input.get_camera_drag() -> dx, dy, pointer_count_free
+   - input.get_pinch_zoom() -> dz (hanya dari >=2 jari di area bebas)
+   - input.get_touch_count() / input.get_touch(i) -> down, nx, ny, id, zone
+   - Gestur siap pakai:
+       input.get_tap() -> tapped, nx, ny
+       input.get_double_tap() -> tapped, nx, ny
+       input.get_long_press() -> held, nx, ny
+   - Sensor opsional untuk kamera/aim presisi:
+       input.set_gyro_enabled(bool)
+       input.get_gyro() -> gx, gy, gz
+
+b) Kustomisasi Kontrol Dinamis Saat Runtime (dari Lua):
+   - controls.set_layout(tbl)           -- pindah/ubah ukuran/warna tombol
+   - controls.set_visible(id, bool)     -- sembunyikan tombol saat cutscene/tas
+   - controls.set_label(id, text)       -- mis. "AKSI" berubah jadi "PERAH"
+   - controls.set_opacity(val)          -- 0.0 .. 1.0
+   - controls.set_touch_area(rect_tbl)  -- definisikan zona drag kamera bebas
+   - controls.set_sensitivity(yaw, pitch, pinch, invert_y)
+   - controls.add_button(cfg) / controls.remove_button(id)
+
+c) Gamepad Fisik & Haptic:
+   - input.is_gamepad_connected() -> bool, name
+   - input.get_trigger_axes() -> lt, rt (0.0 .. 1.0)
+   - sys.vibrate_pattern(ms_array)      -- haptic berbeda (tebas/panen/hit)
+   - Auto-hide virtual gamepad otomatis saat controller fisik aktif.
+
+========================================================================
+BAGIAN 5 — RENDERING 3D, SHADER PENUH & PERFORMA POWERVR GE8320
+========================================================================
+a) Ekspos Penuh Uniform Engine ke Custom Shader (WAJIB!):
+   Saat ini custom shader (gfx.create_shader) tidak menerima uShadowMap /
+   uLightViewProj sehingga shader rumput/air/karakter terpaksa kehilangan
+   bayangan asli. Wajib ekspos otomatis bila dideklarasikan di GLSL:
+     - uniform sampler2D uShadowMap;    // unit 1
+     - uniform mat4 uLightViewProj;
+     - uniform vec3 uShadowParams;      // (bias, strength, texel_size)
+     - uniform vec3 uCameraPos;
+     - uniform vec3 uSunColor;
+     - uniform vec3 uAmbientColor;
+     - uniform float uTime;
+     - uniform vec2 uResolution;
+   Plus API uniform lengkap:
+     - gfx.set_uniform_1f / 2f / 3f / 4f / 1i
+     - gfx.set_uniform_mat4(shader_id, name, mat16)
+     - gfx.set_uniform_texture(shader_id, name, slot, tex_id)
+
+b) Pencahayaan & Atmosfer Dinamis:
+   - Point Lights dinamis (4-8 lampu aktif untuk lentera, api unggun, gua):
+       gfx.set_point_lights(list) -- {x,y,z, r,g,b, radius, intensity}
+   - Sky Dome / Matahari 3D nyata di langit (bukan sprite 2D datar):
+       gfx.set_sun_disc(dir_xyz, size_deg, r, g, b, halo_intensity)
+       gfx.set_sky_gradient(top, horizon, bottom)
+   - Kontrol Shadow Map penuh dari Lua:
+       gfx.set_shadow_params({
+         enabled = true, size = 512, extent = 24.0,
+         bias = 0.0025, strength = 0.48,
+         update_every_n_frames = 1,   -- atau 2 untuk hemat GPU HP kentang!
+         cascade = 1                  -- opsional 2 cascade untuk HP kencang
+       })
+   - Post-Processing terprogram:
+       gfx.set_post_fx({
+         bloom = true, bloom_threshold = 0.85, bloom_intensity = 0.35,
+         cas_sharpness = 0.45, vignette = 0.15,
+         exposure = 1.0, saturation = 1.08, lut = "textures/lut_warm.png"
+       })
+
+c) Animasi Karakter (Skeletal Skinning glTF) & Multi-Material:
+   - gfx.load_animated_model(glb_path) -> model_id
+   - gfx.play_anim(model_id, anim_name, loop, blend_sec)
+   - gfx.set_anim_speed(model_id, speed)
+   - gfx.get_anim_names(model_id) -> list
+   - Dukungan penuh render state per-mesh / per-material:
+       double_sided, alpha_cutout, blend_mode (opaque|alpha|additive),
+       cast_shadow, receive_shadow, depth_write, uv_scroll, emissive_color.
+
+d) Instancing, LOD Otomatis & Particle Engine di C++ (Kunci 60 FPS):
+   - gfx.set_instance_cull_radius(mesh_id, radius)
+     -> engine otomatis cull instance di luar frustum & jarak di C++!
+   - gfx.set_lod_chain(lod0_id, lod1_id, switch_dist, max_dist)
+   - Sistem partikel 3D native (debu langkah, percikan air, daun gugur,
+     bintang/kunang-kunang, asap cerobong, efek panen):
+       fx.create_emitter(cfg_table) -> emitter_id
+       fx.burst(emitter_id, x, y, z, count)
+       fx.set_emitter_pos(emitter_id, x, y, z)
+       fx.destroy_emitter(emitter_id)
+
+e) Picking & Raycast 3D dari Layar:
+   - gfx.screen_to_ray(nx, ny) -> ox, oy, oz, dx, dy, dz
+     (penting untuk tap langsung lahan, pohon, NPC, atau peti di layar 3D!)
+
+f) Preset Kualitas Adaptif & Frame Budget:
+   - gfx.set_quality_preset("low" | "balanced" | "high")
+   - Render target dinamis opsional (turunkan skala 0.75x otomatis jika FPS
+     turun di bawah target, agar selalu terasa mulus di PowerVR GE8320).
+
+========================================================================
+BAGIAN 6 — FISIKA, NAVIGASI & AUDIO 3D LENGKAP
+========================================================================
+a) Physics & Character Controller (C++ cepat, hindari loop berat di Lua):
+   - phys.create_world() / phys.add_collider(type, params, tag)
+   - phys.remove_collider(id)
+   - phys.move_and_slide(x,y,z, dx,dy,dz, radius, height, step_height)
+     -> nx, ny, nz, hit_ground, hit_wall, hit_tag
+   - phys.raycast(ox,oy,oz, dx,dy,dz, max_dist, layer_mask)
+     -> hit, dist, hx,hy,hz, nx,ny,nz, tag
+
+b) Audio 3D & Multi-Channel Mixer:
+   - audio.play_sfx_3d(id, x, y, z, vol, min_dist, max_dist)
+   - audio.set_listener(cx, cy, cz, fx, fy, fz, ux, uy, uz)
+   - audio.set_channel_volume("bgm" | "sfx" | "ambience" | "voice", vol)
+   - audio.play_ambience(path, loop, vol) / audio.crossfade_ambience(...)
+   - audio.set_sfx_pitch(voice_id, pitch)
+   - audio.stop_all()
+
+========================================================================
+BAGIAN 7 — MANAJEMEN MEMORI, STORAGE, HOT-RELOAD & PROFILER
+========================================================================
+a) VFS & Asset Streaming Lengkap:
+   - vfs.exists(path), vfs.read_text(path), vfs.read_bytes(path)
+   - vfs.list_dir(prefix) -> table path aset
+   - vfs.get_file_size(path) -> bytes
+   - Streaming scene (pindah outdoor <-> indoor tanpa kebocoran RAM):
+       gfx.destroy_mesh / destroy_texture / destroy_shader / destroy_fbo
+       gfx.clear_unused_resources()
+
+b) Storage Multi-Slot & Info Perangkat:
+   - sys.save_json(slot, str), sys.load_json(slot), sys.delete_save(slot)
+   - sys.list_saves() -> table slot
+   - sys.get_platform_info() -> { abi, gpu, gl_version, screen_w, screen_h,
+                                   ram_mb, density }
+   - sys.set_keep_screen_on(bool)
+   - sys.set_target_fps(30 | 60)
+
+c) Developer Productivity (Mempercepat Iterasi Tanpa Build APK):
+   - Hot-Reload Dev Mode: tekan Reload langsung muat ulang skrip Lua,
+     shader GLSL, UI deklaratif, & tekstur tanpa restart APK.
+   - Profiler Lengkap di Console Overlay:
+     * Frame time CPU (ms) & GPU (ms)
+     * Draw calls, triangles, shadow triangles, instanced count
+     * Breakdown RAM/VRAM (Tekstur, Mesh, FBO, Compose, Lua Heap)
+     * Log error Lua + stack trace + log compile GLSL lengkap
+   - Opsi sembunyikan/atur pill FPS/RAM secara penuh via rom.json & Lua.
+
+========================================================================
+BAGIAN 8 — RINGKASAN PRIORITAS EKSEKUSI (SEKALI JALAN, FULL FITUR)
+========================================================================
+Tahap A — Stabil & Bebas Blocker (v6):
+  1. Multi-touch terisolasi per pointerId (analog kiri + kamera + pinch).
+  2. Capability discovery (engine.get_api_level / engine.has).
+  3. Ekspos uShadowMap & uLightViewProj + semua uniform ke custom shader.
+  4. ui.set_hud compact/position + controls.set_layout/visible/label runtime.
+  5. Audit & profiler breakdown RAM/VRAM + draw calls + Lua heap.
+
+Tahap B — UI Penuh & Dunia Hidup (v7):
+  6. Sistem UI Deklaratif Native (ui.set_screen / patch / on_event).
+  7. Skeletal animation glTF (.glb skins + blend animasi).
+  8. Point Lights dinamis + shadow update_every_n_frames + sun disc 3D.
+  9. Partikel 3D C++ (fx.*) & audio 3D spasial + ambience channel.
+
+Tahap C — Skala Besar / Open-World 60 FPS (v8):
+ 10. C++ per-instance frustum culling + LOD chain otomatis.
+ 11. phys.move_and_slide & spatial raycast/screen_to_ray.
+ 12. Render scale dinamis, ASTC LDR / KTX v1 mipmap penuh, multi-slot save.
+
+========================================================================
+BAGIAN 9 — LAMPIRAN: KTX v1 (ETC2) & SKEMA ASSET PACK (TETAP BERLAKU)
+========================================================================
+a) KTX v1.1 (pure TypeScript encoder di Studio, opsional toggle):
+   - RGB8_ETC2      (0x9274, 8B/blok 4x4) untuk tekstur opaque.
+   - RGBA8_ETC2_EAC (0x9278, 16B/blok 4x4) untuk tekstur alpha/cutout.
+   - Mipmap box-filter 2x2 opsional hingga 1x1; fallback otomatis ke .png
+     jika ukuran <256px atau gagal decode.
+   - Pastikan glCompressedTexImage2D mendukung 0x9274 & 0x9278, serta atur
+     MIN_FILTER = GL_LINEAR_MIPMAP_LINEAR bila numberOfMipmapLevels > 1.
+
+b) Aset yang BOLEH .ktx (>=256px) vs WAJIB tetap .png:
+   - BOLEH .ktx: textures/terrain_albedo.ktx, textures/tex_<id>.ktx
+   - WAJIB .png: lut_warm.png (256x16), prefab_<id>.png (palet warna bake),
+                 white.png, grass_blade.png, glow_orb.png, cover.png (RAW).
+
+c) Target Pemetaan Asset Pack (.ZIP -> .MYROM):
+   - Terrain/Tanah : "soil" (texId 5), "brick_road" (10), terrain_albedo.*
+   - Pohon & Alam  : pine_tree (1), oak_tree (2), sakura_tree (3), rock (7),
+                     lush_bush (31), wildflower_patch (32), stump (47),
+                     flower_bush (49)
+   - Bangunan      : farmhouse (4), barn (5), wooden_bridge (19),
+                     windmill (20), windmill_blades (28), stone_well (21),
+                     fountain (22), seed_stall (23), manor (39), chalet (40),
+                     townhouse (41), pagoda (42)
+   - Prop & Dekor  : fence (6), shipping_bin (9), garden_lantern (33),
+                     hay_bale_cart (34), bench_mailbox (35), barrel (48),
+                     extra_prop (400+)
+   - Karakter      : player_farmer (10), cow (17), villager_sari (18),
+                     chicken (50)
+   - Audio BGM/SFX : WAJIB RAW (compression = 0) untuk pread() streaming.
+   - Hindari DRACO / KTX2 mentah di dalam .glb Asset Pack.
+
+Terima kasih! Fokus utama: sekali bangun fondasi primitif penuh, game ke
+depan bebas berkreasi 100% dari Lua & aset tanpa harus menunggu update APK.
+— Tim Lembah Mentari Studio

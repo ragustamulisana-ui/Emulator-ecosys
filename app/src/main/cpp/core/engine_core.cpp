@@ -20,6 +20,15 @@ bool EngineCore::Start(const std::string& rom_path, bool is_dev_mode, const Host
     rom_path_ = rom_path;
     is_dev_mode_ = is_dev_mode;
     callbacks_ = callbacks;
+    callbacks_.on_touch_area = [this](float x, float y, float w, float h) {
+        SetTouchArea(x, y, w, h);
+    };
+    callbacks_.on_set_target_fps = [this](int32_t fps) {
+        SetTargetFps(fps);
+    };
+    touch_area_[0] = 0.0f; touch_area_[1] = 0.0f;
+    touch_area_[2] = 1.0f; touch_area_[3] = 1.0f;
+    phys_.Clear();
 
     std::string err;
     {
@@ -54,6 +63,8 @@ bool EngineCore::Start(const std::string& rom_path, bool is_dev_mode, const Host
     }
 
     audio_.Init(&vfs_);
+    target_fps_.store(manifest_.target_fps <= 30 ? 30 : 60);
+    target_fps_dirty_.store(false);
 
     running_.store(true);
     paused_.store(false);
@@ -67,6 +78,7 @@ void EngineCore::Stop() {
         render_thread_.join();
     }
     audio_.Shutdown();
+    phys_.Clear();
     {
         std::lock_guard<std::mutex> vlock(vfs_mutex_);
         vfs_ready_.store(false);
@@ -113,16 +125,44 @@ void EngineCore::RequestReload() {
     reload_requested_.store(true);
 }
 
+double EngineCore::NowSec() const {
+    const auto now = std::chrono::steady_clock::now().time_since_epoch();
+    return std::chrono::duration<double>(now).count();
+}
+
+void EngineCore::SetTouchArea(float x, float y, float w, float h) {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    touch_area_[0] = std::clamp(x, 0.0f, 1.0f);
+    touch_area_[1] = std::clamp(y, 0.0f, 1.0f);
+    touch_area_[2] = std::clamp(w, 0.05f, 1.0f);
+    touch_area_[3] = std::clamp(h, 0.05f, 1.0f);
+}
+
+void EngineCore::SetTargetFps(int32_t fps) {
+    target_fps_.store(fps <= 30 ? 30 : 60);
+    target_fps_dirty_.store(true);
+}
+
 void EngineCore::OnTouch(int32_t pointer_id, int32_t action, float x, float y) {
     std::lock_guard<std::mutex> lock(state_mutex_);
     const float nx = (surface_w_ > 0) ? std::clamp(x / static_cast<float>(surface_w_), 0.0f, 1.0f) : 0.0f;
     const float ny = (surface_h_ > 0) ? std::clamp(y / static_cast<float>(surface_h_), 0.0f, 1.0f) : 0.0f;
+    const double now = NowSec();
+
+    auto recomputeFreeCount = [&]() {
+        int32_t fc = 0;
+        for (const auto& tp : input_.touches) {
+            if (tp.down && tp.is_free) ++fc;
+        }
+        input_.free_pointer_count = fc;
+    };
 
     if (action == 3) { // ACTION_CANCEL
         for (auto& t : input_.touches) {
             t.down = false;
             t.id = -1;
         }
+        input_.free_pointer_count = 0;
         has_prev_pinch_dist_ = false;
         return;
     }
@@ -142,9 +182,27 @@ void EngineCore::OnTouch(int32_t pointer_id, int32_t action, float x, float y) {
         if (matched) {
             matched->x = nx;
             matched->y = ny;
+            const double held_sec = now - matched->down_time_sec;
+            if (matched->is_free && !matched->long_press_fired && held_sec < 0.28 && matched->moved_dist < 0.035f) {
+                input_.tap_triggered = true;
+                input_.tap_x = nx;
+                input_.tap_y = ny;
+                const float dtap_dist = std::hypot(nx - last_tap_x_, ny - last_tap_y_);
+                if ((now - last_tap_time_sec_) <= 0.34 && dtap_dist < 0.08f) {
+                    input_.double_tap_triggered = true;
+                    input_.double_tap_x = nx;
+                    input_.double_tap_y = ny;
+                    last_tap_time_sec_ = -10.0;
+                } else {
+                    last_tap_time_sec_ = now;
+                    last_tap_x_ = nx;
+                    last_tap_y_ = ny;
+                }
+            }
             matched->down = false;
             matched->id = -1;
         }
+        recomputeFreeCount();
         has_prev_pinch_dist_ = false;
         return;
     }
@@ -154,25 +212,27 @@ void EngineCore::OnTouch(int32_t pointer_id, int32_t action, float x, float y) {
         const float dy = ny - matched->y;
         matched->x = nx;
         matched->y = ny;
+        matched->moved_dist = std::max(matched->moved_dist, std::hypot(nx - matched->start_x, ny - matched->start_y));
         matched->down = true;
 
-        if (is_move) {
-            int active_count = 0;
-            const InputState::TouchPoint* first = nullptr;
-            const InputState::TouchPoint* second = nullptr;
+        if (is_move && matched->is_free) {
+            int free_count = 0;
+            const InputState::TouchPoint* first_free = nullptr;
+            const InputState::TouchPoint* second_free = nullptr;
             for (const auto& t : input_.touches) {
-                if (t.down) {
-                    if (!first) first = &t;
-                    else if (!second) second = &t;
-                    ++active_count;
+                if (t.down && t.is_free) {
+                    if (!first_free) first_free = &t;
+                    else if (!second_free) second_free = &t;
+                    ++free_count;
                 }
             }
-            if (active_count == 1) {
+            input_.free_pointer_count = free_count;
+            if (free_count == 1) {
                 input_.camera_drag_dx += dx;
                 input_.camera_drag_dy += dy;
                 has_prev_pinch_dist_ = false;
-            } else if (active_count >= 2 && first && second) {
-                const float dist = std::hypot(second->x - first->x, second->y - first->y);
+            } else if (free_count >= 2 && first_free && second_free) {
+                const float dist = std::hypot(second_free->x - first_free->x, second_free->y - first_free->y);
                 if (has_prev_pinch_dist_) {
                     input_.pinch_zoom_dz += (dist - prev_pinch_dist_);
                 }
@@ -184,12 +244,22 @@ void EngineCore::OnTouch(int32_t pointer_id, int32_t action, float x, float y) {
     }
 
     // New pointer down
+    const bool inside_free_zone =
+        (nx >= touch_area_[0] && nx <= (touch_area_[0] + touch_area_[2]) &&
+         ny >= touch_area_[1] && ny <= (touch_area_[1] + touch_area_[3]));
     for (auto& t : input_.touches) {
         if (!t.down) {
             t.id = pointer_id;
             t.x = nx;
             t.y = ny;
+            t.start_x = nx;
+            t.start_y = ny;
+            t.down_time_sec = now;
+            t.moved_dist = 0.0f;
             t.down = true;
+            t.is_free = inside_free_zone;
+            t.long_press_fired = false;
+            recomputeFreeCount();
             has_prev_pinch_dist_ = false;
             return;
         }
@@ -219,6 +289,13 @@ void EngineCore::SetAxis(float lx, float ly, float rx, float ry) {
 
 void EngineCore::DeliverNetResponse(int32_t request_id, int32_t status_code, const std::string& body, const std::string& error) {
     lua_.EnqueueNetResponse(NetResponsePayload{request_id, status_code, body, error});
+}
+
+void EngineCore::SendUiEvent(const std::string& id, const std::string& event, const std::string& value) {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    if (pending_ui_events_.size() < 128) {
+        pending_ui_events_.push_back(PendingUiEvent{id, event, value});
+    }
 }
 
 EngineTelemetry EngineCore::GetTelemetry() const {
@@ -273,7 +350,7 @@ bool EngineCore::InitEgl(ANativeWindow* window) {
         DestroyEgl();
         return false;
     }
-    eglSwapInterval(egl_display_, manifest_.target_fps <= 30 ? 2 : 1);
+    eglSwapInterval(egl_display_, target_fps_.load() <= 30 ? 2 : 1);
     return true;
 }
 
@@ -304,6 +381,7 @@ void EngineCore::RenderLoop() {
     float fps_acc = 0.0f;
     int fps_frames = 0;
     float current_fps = 0.0f;
+    float elapsed_time_sec = 0.0f;
 
     while (running_.load()) {
         if (surface_dirty_.exchange(false)) {
@@ -317,6 +395,7 @@ void EngineCore::RenderLoop() {
             }
             if (egl_display_ != EGL_NO_DISPLAY) {
                 lua_.Shutdown();
+                phys_.Clear();
                 renderer_.Shutdown();
                 DestroyEgl();
             }
@@ -333,12 +412,15 @@ void EngineCore::RenderLoop() {
                     }
                 }
 
-                lua_.Init(&vfs_, &renderer_, &audio_, manifest_.rom_id, callbacks_);
+                lua_.Init(&vfs_, &renderer_, &audio_, &phys_, manifest_.rom_id, callbacks_);
                 lua_.RunEntryScript(manifest_.entry);
             }
         }
 
         if (egl_display_ != EGL_NO_DISPLAY) {
+            if (target_fps_dirty_.exchange(false)) {
+                eglSwapInterval(egl_display_, target_fps_.load() <= 30 ? 2 : 1);
+            }
             if (pause_hook_pending_.exchange(false)) {
                 lua_.CallOnPause();
             }
@@ -367,9 +449,13 @@ void EngineCore::RenderLoop() {
 
         if (reload_requested_.exchange(false)) {
             if (callbacks_.on_ui_event) callbacks_.on_ui_event("reset", "{}");
+            if (!manifest_.controls_json.empty() && callbacks_.on_controls_layout) {
+                callbacks_.on_controls_layout(manifest_.controls_json);
+            }
             lua_.ClearError();
             lua_.Shutdown();
-            lua_.Init(&vfs_, &renderer_, &audio_, manifest_.rom_id, callbacks_);
+            phys_.Clear();
+            lua_.Init(&vfs_, &renderer_, &audio_, &phys_, manifest_.rom_id, callbacks_);
             lua_.RunEntryScript(manifest_.entry);
         }
 
@@ -377,6 +463,7 @@ void EngineCore::RenderLoop() {
         float dt = std::chrono::duration<float>(now - prev).count();
         prev = now;
         if (dt > 0.1f) dt = 0.016f;
+        elapsed_time_sec += dt;
 
         fps_acc += dt;
         ++fps_frames;
@@ -388,27 +475,50 @@ void EngineCore::RenderLoop() {
 
         InputState snap;
         std::vector<std::pair<int32_t, bool>> keys_batch;
+        std::vector<PendingUiEvent> ui_events_batch;
         {
             std::lock_guard<std::mutex> lock(state_mutex_);
+            const double now_sec = NowSec();
+            for (auto& t : input_.touches) {
+                if (t.down && t.is_free && !t.long_press_fired &&
+                    (now_sec - t.down_time_sec) >= 0.45 && t.moved_dist < 0.035f) {
+                    t.long_press_fired = true;
+                    input_.long_press_held = true;
+                    input_.long_press_x = t.x;
+                    input_.long_press_y = t.y;
+                }
+            }
             snap = input_;
             input_.camera_drag_dx = 0.0f;
             input_.camera_drag_dy = 0.0f;
             input_.pinch_zoom_dz = 0.0f;
+            input_.tap_triggered = false;
+            input_.double_tap_triggered = false;
+            input_.long_press_held = false;
             keys_batch.swap(pending_keys_);
+            ui_events_batch.swap(pending_ui_events_);
         }
         const uint32_t rss_kb = QueryRssKb();
+        const uint32_t lua_kb = lua_.QueryLuaHeapKb();
+        renderer_.SetFrameTime(elapsed_time_sec);
+        renderer_.UpdateDynamicScale(current_fps, dt);
         lua_.SetInputSnapshot(snap);
         lua_.SetTelemetry(current_fps, rss_kb);
         lua_.FlushNetResponses();
         for (const auto& k : keys_batch) {
             lua_.CallOnKey(k.first, k.second);
         }
+        for (const auto& ev : ui_events_batch) {
+            lua_.CallOnUiEvent(ev.id, ev.event, ev.value);
+        }
         audio_.Update(dt);
         lua_.CallUpdate(dt);
+        renderer_.UpdateAnimations(dt);
+        renderer_.UpdateParticles(dt);
         lua_.AdvanceInputFrame();
 
         // --- 4-Pass OpenGL ES 3.0 Pipeline ---
-        if (renderer_.ShadowsEnabled()) {
+        if (renderer_.ShouldRenderShadowPass()) {
             renderer_.BeginShadowPass();
             if (lua_.HasGlobalFunction("on_draw_shadow")) {
                 lua_.CallDrawShadow();
@@ -438,6 +548,12 @@ void EngineCore::RenderLoop() {
             telemetry_.instances = stats.instances_drawn;
             telemetry_.main_w = stats.main_width;
             telemetry_.main_h = stats.main_height;
+            telemetry_.tex_vram_kb = stats.tex_vram_kb;
+            telemetry_.mesh_vram_kb = stats.mesh_vram_kb;
+            telemetry_.fbo_vram_kb = stats.fbo_vram_kb;
+            telemetry_.lua_heap_kb = lua_kb;
+            telemetry_.triangles = stats.triangles_drawn;
+            telemetry_.shadow_triangles = stats.shadow_triangles;
             telemetry_.dev_mode = is_dev_mode_;
             telemetry_.has_error = lua_.HasError();
             last_error_ = lua_.LastError();

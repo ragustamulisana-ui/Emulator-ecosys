@@ -3,7 +3,7 @@ package com.vendor.myapp
 import android.view.MotionEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -29,10 +29,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -41,6 +44,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.platform.LocalDensity
@@ -125,7 +129,7 @@ fun VirtualGamepadOverlay(
                         .padding(bottom = 8.dp),
                 )
             }
-        } else if (layout.showDpad) {
+        } else if (layout.showDpad && (layout.layoutSlots["dpad"]?.visible != false)) {
             Column(
                 modifier = Modifier.align(Alignment.BottomStart),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -366,8 +370,8 @@ fun VirtualGamepadOverlay(
             }
         }
 
-        // Free-positioned custom HUD buttons defined in rom.json ("custom_buttons": [...])
-        layout.customButtons.forEach { btn ->
+        // Free-positioned custom HUD buttons defined in rom.json ("custom_buttons": [...]) or controls.add_button()
+        layout.customButtons.filter { it.visible }.forEach { btn ->
             val accent = parseHexColor(btn.colorHex)
             val sz = btn.sizeDp.coerceAtLeast(48f).dp
             val xPx = with(density) { (boxW * btn.x - sz / 2).toPx().roundToInt().coerceAtLeast(0) }
@@ -407,6 +411,13 @@ private fun VirtualAnalogStick(
     val maxRadiusPx = with(density) { (size / 2 - 22.dp).toPx() }.coerceAtLeast(16f)
     var knobX by remember { mutableFloatStateOf(0f) }
     var knobY by remember { mutableFloatStateOf(0f) }
+    val currentOnAxisChanged by rememberUpdatedState(onAxisChanged)
+
+    DisposableEffect(Unit) {
+        onDispose {
+            currentOnAxisChanged(0f, 0f)
+        }
+    }
 
     Box(
         modifier = modifier
@@ -421,44 +432,87 @@ private fun VirtualAnalogStick(
             .testTag(tag)
             .semantics { this.contentDescription = contentDesc }
             .pointerInput(maxRadiusPx, trackpadMode) {
-                detectDragGestures(
-                    onDragEnd = {
-                        knobX = 0f
-                        knobY = 0f
-                        onAxisChanged(0f, 0f)
-                    },
-                    onDragCancel = {
-                        knobX = 0f
-                        knobY = 0f
-                        onAxisChanged(0f, 0f)
-                    },
-                    onDrag = { change, dragAmount ->
-                        change.consume()
-                        if (trackpadMode) {
-                            knobX = (dragAmount.x * 1.4f).coerceIn(-maxRadiusPx, maxRadiusPx)
-                            knobY = (dragAmount.y * 1.4f).coerceIn(-maxRadiusPx, maxRadiusPx)
-                            onAxisChanged(
-                                (dragAmount.x / maxRadiusPx).coerceIn(-1f, 1f),
-                                (dragAmount.y / maxRadiusPx).coerceIn(-1f, 1f),
-                            )
-                        } else {
-                            val nx = knobX + dragAmount.x
-                            val ny = knobY + dragAmount.y
-                            val dist = hypot(nx, ny)
-                            if (dist > maxRadiusPx) {
-                                knobX = (nx / dist) * maxRadiusPx
-                                knobY = (ny / dist) * maxRadiusPx
+                val centerX = this.size.width / 2f
+                val centerY = this.size.height / 2f
+                awaitEachGesture {
+                    var activePointerId: PointerId? = null
+                    var lastX = 0f
+                    var lastY = 0f
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val changes = event.changes
+                            if (activePointerId == null) {
+                                val down = changes.firstOrNull { it.pressed && !it.previousPressed }
+                                if (down != null) {
+                                    activePointerId = down.id
+                                    down.consume()
+                                    if (trackpadMode) {
+                                        lastX = down.position.x
+                                        lastY = down.position.y
+                                        knobX = 0f
+                                        knobY = 0f
+                                    } else {
+                                        val dx = down.position.x - centerX
+                                        val dy = down.position.y - centerY
+                                        val dist = hypot(dx, dy)
+                                        if (dist > maxRadiusPx) {
+                                            knobX = (dx / dist) * maxRadiusPx
+                                            knobY = (dy / dist) * maxRadiusPx
+                                        } else {
+                                            knobX = dx
+                                            knobY = dy
+                                        }
+                                        currentOnAxisChanged(
+                                            (knobX / maxRadiusPx).coerceIn(-1f, 1f),
+                                            (knobY / maxRadiusPx).coerceIn(-1f, 1f),
+                                        )
+                                    }
+                                } else if (changes.none { it.pressed }) {
+                                    break
+                                }
                             } else {
-                                knobX = nx
-                                knobY = ny
+                                val active = changes.firstOrNull { it.id == activePointerId }
+                                if (active == null || !active.pressed) {
+                                    active?.consume()
+                                    break
+                                }
+                                active.consume()
+                                if (trackpadMode) {
+                                    val dx = active.position.x - lastX
+                                    val dy = active.position.y - lastY
+                                    lastX = active.position.x
+                                    lastY = active.position.y
+                                    knobX = (dx * 1.4f).coerceIn(-maxRadiusPx, maxRadiusPx)
+                                    knobY = (dy * 1.4f).coerceIn(-maxRadiusPx, maxRadiusPx)
+                                    currentOnAxisChanged(
+                                        (dx / maxRadiusPx).coerceIn(-1f, 1f),
+                                        (dy / maxRadiusPx).coerceIn(-1f, 1f),
+                                    )
+                                } else {
+                                    val dx = active.position.x - centerX
+                                    val dy = active.position.y - centerY
+                                    val dist = hypot(dx, dy)
+                                    if (dist > maxRadiusPx) {
+                                        knobX = (dx / dist) * maxRadiusPx
+                                        knobY = (dy / dist) * maxRadiusPx
+                                    } else {
+                                        knobX = dx
+                                        knobY = dy
+                                    }
+                                    currentOnAxisChanged(
+                                        (knobX / maxRadiusPx).coerceIn(-1f, 1f),
+                                        (knobY / maxRadiusPx).coerceIn(-1f, 1f),
+                                    )
+                                }
                             }
-                            onAxisChanged(
-                                (knobX / maxRadiusPx).coerceIn(-1f, 1f),
-                                (knobY / maxRadiusPx).coerceIn(-1f, 1f),
-                            )
                         }
-                    },
-                )
+                    } finally {
+                        knobX = 0f
+                        knobY = 0f
+                        currentOnAxisChanged(0f, 0f)
+                    }
+                }
             },
         contentAlignment = Alignment.Center,
     ) {
@@ -497,6 +551,15 @@ private fun GamepadIconButton(
     onPressedChange: (Boolean) -> Unit,
 ) {
     var pressed by remember { mutableStateOf(false) }
+    var activePointerId by remember { mutableIntStateOf(MotionEvent.INVALID_POINTER_ID) }
+    val currentOnPressedChange by rememberUpdatedState(onPressedChange)
+
+    DisposableEffect(Unit) {
+        onDispose {
+            if (pressed) currentOnPressedChange(false)
+        }
+    }
+
     val bg = if (pressed) Color(0xFF10B981).copy(alpha = 0.48f) else Color(0xFF0E1720).copy(alpha = 0.72f)
     val border = if (pressed) Color(0xFF34D399) else Color(0xFF334155)
 
@@ -511,16 +574,32 @@ private fun GamepadIconButton(
             .pointerInteropFilter { ev ->
                 when (ev.actionMasked) {
                     MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
-                        if (!pressed) {
-                            pressed = true
-                            onPressedChange(true)
+                        val pid = ev.getPointerId(ev.actionIndex)
+                        if (activePointerId == MotionEvent.INVALID_POINTER_ID) {
+                            activePointerId = pid
+                            if (!pressed) {
+                                pressed = true
+                                currentOnPressedChange(true)
+                            }
                         }
                         true
                     }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> {
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                        val pid = ev.getPointerId(ev.actionIndex)
+                        if (pid == activePointerId) {
+                            activePointerId = MotionEvent.INVALID_POINTER_ID
+                            if (pressed) {
+                                pressed = false
+                                currentOnPressedChange(false)
+                            }
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
+                        activePointerId = MotionEvent.INVALID_POINTER_ID
                         if (pressed) {
                             pressed = false
-                            onPressedChange(false)
+                            currentOnPressedChange(false)
                         }
                         true
                     }
@@ -549,6 +628,15 @@ private fun FacePadButton(
     onPressedChange: (Boolean) -> Unit,
 ) {
     var pressed by remember { mutableStateOf(false) }
+    var activePointerId by remember { mutableIntStateOf(MotionEvent.INVALID_POINTER_ID) }
+    val currentOnPressedChange by rememberUpdatedState(onPressedChange)
+
+    DisposableEffect(Unit) {
+        onDispose {
+            if (pressed) currentOnPressedChange(false)
+        }
+    }
+
     val bg = if (pressed) accent.copy(alpha = 0.55f) else Color(0xFF0E1720).copy(alpha = 0.78f)
     val border = if (pressed) Color.White else accent.copy(alpha = 0.85f)
 
@@ -563,16 +651,32 @@ private fun FacePadButton(
             .pointerInteropFilter { ev ->
                 when (ev.actionMasked) {
                     MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
-                        if (!pressed) {
-                            pressed = true
-                            onPressedChange(true)
+                        val pid = ev.getPointerId(ev.actionIndex)
+                        if (activePointerId == MotionEvent.INVALID_POINTER_ID) {
+                            activePointerId = pid
+                            if (!pressed) {
+                                pressed = true
+                                currentOnPressedChange(true)
+                            }
                         }
                         true
                     }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> {
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                        val pid = ev.getPointerId(ev.actionIndex)
+                        if (pid == activePointerId) {
+                            activePointerId = MotionEvent.INVALID_POINTER_ID
+                            if (pressed) {
+                                pressed = false
+                                currentOnPressedChange(false)
+                            }
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
+                        activePointerId = MotionEvent.INVALID_POINTER_ID
                         if (pressed) {
                             pressed = false
-                            onPressedChange(false)
+                            currentOnPressedChange(false)
                         }
                         true
                     }
@@ -615,6 +719,15 @@ private fun PillPadButton(
     onPressedChange: (Boolean) -> Unit,
 ) {
     var pressed by remember { mutableStateOf(false) }
+    var activePointerId by remember { mutableIntStateOf(MotionEvent.INVALID_POINTER_ID) }
+    val currentOnPressedChange by rememberUpdatedState(onPressedChange)
+
+    DisposableEffect(Unit) {
+        onDispose {
+            if (pressed) currentOnPressedChange(false)
+        }
+    }
+
     Box(
         modifier = Modifier
             .height(48.dp)
@@ -626,14 +739,34 @@ private fun PillPadButton(
             .semantics { contentDescription = contentDesc }
             .pointerInteropFilter { ev ->
                 when (ev.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
-                        pressed = true
-                        onPressedChange(true)
+                    MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                        val pid = ev.getPointerId(ev.actionIndex)
+                        if (activePointerId == MotionEvent.INVALID_POINTER_ID) {
+                            activePointerId = pid
+                            if (!pressed) {
+                                pressed = true
+                                currentOnPressedChange(true)
+                            }
+                        }
                         true
                     }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        pressed = false
-                        onPressedChange(false)
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                        val pid = ev.getPointerId(ev.actionIndex)
+                        if (pid == activePointerId) {
+                            activePointerId = MotionEvent.INVALID_POINTER_ID
+                            if (pressed) {
+                                pressed = false
+                                currentOnPressedChange(false)
+                            }
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
+                        activePointerId = MotionEvent.INVALID_POINTER_ID
+                        if (pressed) {
+                            pressed = false
+                            currentOnPressedChange(false)
+                        }
                         true
                     }
                     else -> false

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstring>
+#include <dirent.h>
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
@@ -277,6 +278,104 @@ bool MyRomVfs::Exists(std::string_view rel_path) const {
         return ::stat(full.c_str(), &st) == 0 && S_ISREG(st.st_mode);
     }
     return path_index_.find(norm) != path_index_.end();
+}
+
+bool MyRomVfs::GetFileSize(std::string_view rel_path, uint64_t& out_size) const {
+    out_size = 0;
+    if (!is_open_) return false;
+    const std::string norm = NormalizePath(rel_path);
+    if (is_dev_mode_) {
+        const std::string full = root_path_ + "/" + norm;
+        struct stat st{};
+        if (::stat(full.c_str(), &st) != 0 || !S_ISREG(st.st_mode) || st.st_size < 0) return false;
+        out_size = static_cast<uint64_t>(st.st_size);
+        return true;
+    }
+    auto it = path_index_.find(norm);
+    if (it == path_index_.end()) return false;
+    out_size = entries_[it->second].raw_size;
+    return true;
+}
+
+std::vector<std::string> MyRomVfs::ListDir(std::string_view prefix) const {
+    std::vector<std::string> out;
+    if (!is_open_) return out;
+
+    std::string norm_prefix = NormalizePath(prefix);
+    while (!norm_prefix.empty() && norm_prefix.back() == '/') {
+        norm_prefix.pop_back();
+    }
+
+    if (!is_dev_mode_) {
+        const std::string dir_prefix = norm_prefix.empty() ? "" : (norm_prefix + "/");
+        for (const auto& e : entries_) {
+            if (norm_prefix.empty() || e.path == norm_prefix || e.path.rfind(dir_prefix, 0) == 0) {
+                out.push_back(e.path);
+            }
+        }
+        std::sort(out.begin(), out.end());
+        return out;
+    }
+
+    // Dev Mode: walk directory recursively using POSIX opendir/readdir
+    auto walk = [&](auto& self, const std::string& rel_dir) -> void {
+        const std::string abs_dir = rel_dir.empty() ? root_path_ : (root_path_ + "/" + rel_dir);
+        DIR* dir = ::opendir(abs_dir.c_str());
+        if (!dir) return;
+        struct dirent* ent = nullptr;
+        while ((ent = ::readdir(dir)) != nullptr) {
+            if (std::strcmp(ent->d_name, ".") == 0 || std::strcmp(ent->d_name, "..") == 0) continue;
+            const std::string rel = rel_dir.empty() ? std::string(ent->d_name) : (rel_dir + "/" + ent->d_name);
+            const std::string full = root_path_ + "/" + rel;
+            struct stat st{};
+            if (::stat(full.c_str(), &st) != 0) continue;
+            if (S_ISDIR(st.st_mode)) {
+                self(self, rel);
+            } else if (S_ISREG(st.st_mode)) {
+                out.push_back(rel);
+            }
+        }
+        ::closedir(dir);
+    };
+
+    if (norm_prefix.empty()) {
+        walk(walk, "");
+    } else {
+        const std::string full = root_path_ + "/" + norm_prefix;
+        struct stat st{};
+        if (::stat(full.c_str(), &st) == 0) {
+            if (S_ISDIR(st.st_mode)) {
+                walk(walk, norm_prefix);
+            } else if (S_ISREG(st.st_mode)) {
+                out.push_back(norm_prefix);
+            }
+        } else {
+            // Fallback: prefix substring inside root
+            std::vector<std::string> all;
+            auto walk_root = [&](auto& self, const std::string& rel_dir) -> void {
+                const std::string abs_dir = rel_dir.empty() ? root_path_ : (root_path_ + "/" + rel_dir);
+                DIR* dir = ::opendir(abs_dir.c_str());
+                if (!dir) return;
+                struct dirent* ent = nullptr;
+                while ((ent = ::readdir(dir)) != nullptr) {
+                    if (std::strcmp(ent->d_name, ".") == 0 || std::strcmp(ent->d_name, "..") == 0) continue;
+                    const std::string rel = rel_dir.empty() ? std::string(ent->d_name) : (rel_dir + "/" + ent->d_name);
+                    const std::string f = root_path_ + "/" + rel;
+                    struct stat st2{};
+                    if (::stat(f.c_str(), &st2) != 0) continue;
+                    if (S_ISDIR(st2.st_mode)) self(self, rel);
+                    else if (S_ISREG(st2.st_mode)) all.push_back(rel);
+                }
+                ::closedir(dir);
+            };
+            walk_root(walk_root, "");
+            for (const auto& p : all) {
+                if (p.rfind(norm_prefix, 0) == 0) out.push_back(p);
+            }
+        }
+    }
+    std::sort(out.begin(), out.end());
+    return out;
 }
 
 bool MyRomVfs::ReadRawFile(const std::string& full_path, std::vector<uint8_t>& out_bytes, std::string* out_error) const {

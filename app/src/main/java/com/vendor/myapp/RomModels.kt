@@ -66,6 +66,7 @@ data class CustomHudButton(
     val sizeDp: Float = 54f,
     val colorHex: String = "#2EE6A6",
     val mask: Int = GameButtonMask.A,
+    val visible: Boolean = true,
 )
 
 data class ControlSlotLayout(
@@ -113,6 +114,12 @@ data class EngineTelemetry(
     val instances: Int = 0,
     val internalWidth: Int = 960,
     val internalHeight: Int = 540,
+    val texVramKb: Int = 0,
+    val meshVramKb: Int = 0,
+    val fboVramKb: Int = 0,
+    val luaHeapKb: Int = 0,
+    val triangles: Int = 0,
+    val shadowTriangles: Int = 0,
 )
 
 data class NativeHudState(
@@ -127,6 +134,11 @@ data class NativeHudState(
     val tool: String? = null,
     val weather: String? = null,
     val location: String? = null,
+    val position: String = "top_center",
+    val compact: Boolean = false,
+    val scale: Float = 1f,
+    val alpha: Float = 0.86f,
+    val theme: String = "dark",
     val extra: Map<String, String> = emptyMap(),
 )
 

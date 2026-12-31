@@ -56,6 +56,7 @@ add_library(myengine SHARED
     gfx/font_atlas.cpp
     gfx/gl_renderer.cpp
     audio/audio_engine.cpp
+    phys/phys_world.cpp
     script/luajit_bridge.cpp
     jni/jni_bridge.cpp
     ${LZ4_SOURCES}

@@ -482,7 +482,8 @@ object MyRomInspector {
                     val sizeDp = b.optDouble("size", 54.0).toFloat().coerceIn(48f, 92f)
                     val colorHex = b.optString("color", "#2EE6A6")
                     val mask = b.optInt("mask", 1 shl (i % 16))
-                    customButtons.add(CustomHudButton(id, label, x, y, sizeDp, colorHex, mask))
+                    val visible = b.optBoolean("visible", true)
+                    customButtons.add(CustomHudButton(id, label, x, y, sizeDp, colorHex, mask, visible))
                 }
             }
 
