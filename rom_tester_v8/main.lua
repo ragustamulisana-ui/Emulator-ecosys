@@ -303,34 +303,23 @@ local function rebuild_panel()
         height = "fill",
         children = {
             {
-                type = "card",
-                align = "center_end",
-                width = 280,
+                id = "menu_modal",
+                type = "modal",
+                title = "MyROM Tester v8",
+                dismissable = true,
+                scrim_alpha = 0.55,
+                width_fraction = 0.62,
                 padding = 12,
-                margin_top = 56,
-                margin_end = 12,
-                margin_bottom = 12,
-                bg = "#E60B1220",
+                bg = "#F00B1220",
                 border_color = "#1E293B",
                 radius = 16,
                 children = {
-                    {
-                        type = "row",
-                        width = "fill",
-                        align = "space_between",
-                        valign = "center",
-                        children = {
-                            { type = "text", text = "MyROM Tester v8", size = 14, weight = "bold", color = "#2EE6A6" },
-                            { id = "btn_close_menu", type = "button", text = "TUTUP", variant = "outlined", color = "#CBD5E1" },
-                        }
-                    },
-                    { type = "divider" },
                     {
                         type = "scroll",
                         direction = "vertical",
                         gap = 8,
                         children = {
-                            { type = "text", text = "Preset Kualitas (" .. last_check_summary .. "):", size = 11, color = "#94A3B8" },
+                            { type = "text", text = "Status: " .. last_check_summary, size = 11, color = "#94A3B8" },
                             {
                                 type = "row",
                                 gap = 6,
@@ -385,7 +374,7 @@ local function handle_ui_event(id, event, value)
     if id == "btn_open_menu" and event == "click" then
         panel_open = true
         rebuild_panel()
-    elseif id == "btn_close_menu" and event == "click" then
+    elseif (id == "btn_close_menu" and event == "click") or (id == "menu_modal" and event == "close") then
         panel_open = false
         rebuild_panel()
     elseif id == "q_low" and event == "click" then

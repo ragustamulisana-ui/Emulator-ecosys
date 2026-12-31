@@ -1608,7 +1608,7 @@ void AppendJsonString(std::string& out, const char* s, size_t len) {
 }
 
 void AppendLuaValueAsJson(lua_State* L, int idx, std::string& out, int depth) {
-    if (depth > 6) {
+    if (depth > 24) {
         out += "null";
         return;
     }
